@@ -403,7 +403,7 @@ main() {
             done <<<"$needed"
             blocked="${blocked# }"
           else
-            admin+="; which of the selected actions $gh_repo allows, where the workflows need $(paste -sd ' ' <<<"$needed") (.sdlc/docs/self-hosted-runner.md)"
+            admin+="; the selected actions $gh_repo allows, where the workflows need $(paste -sd ' ' <<<"$needed") (.sdlc/docs/self-hosted-runner.md)"
           fi
           ;;
       esac
@@ -411,7 +411,7 @@ main() {
         out+="  ERROR: $gh_repo's allowed actions leave out $blocked, so the workflows that use them fail at startup. Add each as <name>@* in Settings > Actions > General (.sdlc/docs/self-hosted-runner.md)."$'\n'
       fi
     else
-      admin+="; which actions $gh_repo allows (.sdlc/docs/self-hosted-runner.md)"
+      admin+="; the actions $gh_repo allows (.sdlc/docs/self-hosted-runner.md)"
     fi
     local bots dependabot_secrets
     if set_in variable SDLC_REVIEW_EXTRA_BOTS; then

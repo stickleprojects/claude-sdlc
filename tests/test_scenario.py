@@ -856,13 +856,13 @@ def test_sync_says_local_only_blocks_every_framework_action(consumer, framework_
 
 def test_sync_says_when_it_cant_read_the_allowlist(consumer, framework_snapshot, tmp_path):
     out = actions_sync(consumer, framework_snapshot, tmp_path)  # selected, list unreadable
-    assert "not checked (needs admin): which of the selected actions o/r allows" in out
+    assert "not checked (needs admin): the selected actions o/r allows" in out
     assert "actions/upload-artifact" in out
 
 
 def test_sync_says_when_it_cant_read_the_actions_setting(consumer, framework_snapshot, tmp_path):
     unreadable = actions_sync(consumer, framework_snapshot, tmp_path, allowed="unreadable")
-    assert "not checked (needs admin): which actions o/r allows" in unreadable
+    assert "not checked (needs admin): the actions o/r allows" in unreadable
     assert "ERROR" not in unreadable
 
 
