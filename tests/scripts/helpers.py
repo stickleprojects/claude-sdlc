@@ -130,9 +130,10 @@ DEFERRABLE_JOBS = {"sdlc-ci.yml": {"check"}}
 
 def gh_expr(expr, ctx):
     """Evaluate a GitHub Actions expression made of what RUNS_ON and the job conditions use:
-    property paths, 'strings', !, ==, !=, &&, || and parentheses. Like Actions, a missing
-    property is null, && and || return an operand, and null, false, 0 and '' are falsy."""
-    tokens = re.findall(r"'[^']*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w.-]*", expr)
+    property paths, 'strings', !, ==, !=, &&, || and parentheses, and contains() and fromJSON().
+    Like Actions, a missing property is null, && and || return an operand, and null, false, 0
+    and '' are falsy."""
+    tokens = re.findall(r"'[^']*'|&&|\|\||==|!=|!|\(|\)|,|[A-Za-z_][\w.-]*", expr)
     pos = 0
 
     def peek():
@@ -153,6 +154,25 @@ def gh_expr(expr, ctx):
             return value
         if tok.startswith("'"):
             return tok[1:-1]
+        if tok in ("contains", "fromJSON") and peek() == "(":
+            take()
+            args = [either()]
+            while peek() == ",":
+                take()
+                args.append(either())
+            assert take() == ")"
+            if tok == "fromJSON":
+                return json.loads(args[0])
+            # Like Actions: a string contains a substring ignoring case; an array, an equal item.
+            hay, needle = args
+            if isinstance(hay, list):
+                return any(
+                    x.lower() == needle.lower()
+                    if isinstance(x, str) and isinstance(needle, str)
+                    else x == needle
+                    for x in hay
+                )
+            return isinstance(hay, str) and str(needle or "").lower() in hay.lower()
         value = ctx
         for part in tok.split("."):
             value = value.get(part) if isinstance(value, dict) else None
