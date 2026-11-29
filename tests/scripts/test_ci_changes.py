@@ -116,7 +116,7 @@ def test_an_update_from_main_that_leaves_the_prs_lines_alone_keeps_the_digest(pr
     # for a second approval of the same one-line change.
     repo = pr_moves_a_line
     first = changes(repo, "--digest").stdout.strip()
-    on_main = LINES.replace("line 2\n", "line 2 on main\n").replace("line 13\n", "line 13 main\n")
+    on_main = LINES.replace("line 2\n", "line 2 on main\n").replace("line 9\n", "line 9 main\n")
     update_from_main(repo, on_main + "line 21 on main\n")
     assert changes(repo).stdout.split() == [WORKFLOW]
     assert changes(repo, "--digest").stdout.strip() == first
@@ -126,6 +126,29 @@ def test_a_change_to_the_prs_own_line_changes_the_digest(pr_moves_a_line):
     repo = pr_moves_a_line
     first = changes(repo, "--digest").stdout.strip()
     commit(repo, "ci again", {WORKFLOW: LINES.replace("line 15\n", "line 15 changed again\n")})
+    assert changes(repo, "--digest").stdout.strip() != first
+
+
+def test_the_same_line_moved_to_another_place_changes_the_digest(repo):
+    # PR #333's review: an approved `permissions: contents: write` moved from a low-risk job to
+    # the one that holds secrets is the same added line, so the digest has to keep its place.
+    git(repo, "checkout", "-q", "main")
+    commit(repo, "long workflow", {WORKFLOW: LINES})
+    git(repo, "checkout", "-q", "pr")
+    git(repo, "merge", "-q", "--no-edit", "main")
+    added = "permissions: write\n"
+    commit(repo, "ci", {WORKFLOW: LINES.replace("line 5\n", "line 5\n" + added)})
+    first = changes(repo, "--digest").stdout.strip()
+    commit(repo, "move it", {WORKFLOW: LINES.replace("line 15\n", "line 15\n" + added)})
+    assert changes(repo, "--digest").stdout.strip() != first
+
+
+def test_an_edit_on_main_next_to_the_prs_line_asks_again(pr_moves_a_line):
+    # The cost of keeping the place: main editing a line beside the PR's (within 3) is a new
+    # thread. That fails safe.
+    repo = pr_moves_a_line
+    first = changes(repo, "--digest").stdout.strip()
+    update_from_main(repo, LINES.replace("line 13\n", "line 13 on main\n"))
     assert changes(repo, "--digest").stdout.strip() != first
 
 
