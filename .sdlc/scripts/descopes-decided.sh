@@ -5,7 +5,8 @@
 # same way, so one person's reply approves all of them, never a line in build.md. An older
 # review's "Plan changes: needs approval" thread counts as one too. So does a "CI change: needs
 # approval" thread (ADR 0001, #293): the review job posts it, not the reviewer, when a PR changes
-# a file that sets CI's rules (ci-changes.sh), and only an `Approved:` reply settles it.
+# a file that sets CI's rules (ci-changes.sh), and only a person's approval settles it: an
+# `Approved:` reply, or a reply in the thread with an approving review of the head (#318).
 #
 # Usage: .sdlc/scripts/descopes-decided.sh <pr-number>
 #
@@ -71,7 +72,7 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
     | {kind: (if \$ci then \"CI change\"
               elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
               elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
-       resolved: \$resolved,
+       resolved: \$resolved, posted: .[0].createdAt,
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
        people: [.[1:][] | select(.author.__typename == \"User\")
                  | {who: .author.login, at: .createdAt,
@@ -88,6 +89,32 @@ short() {  # the finding's first line, without its markdown lead-in, for a statu
   text="${text#CI change: needs approval}"
   text="$(sed -E 's/^[.:]?\s*//' <<<"$text")"
   printf '%s' "${text:0:40}"
+}
+
+# A CI change is also approved by a person's approving review of the head, given after the
+# thread was posted, from someone other than the PR's author who has replied in the thread (#318):
+# the reply shows they read the CI files, and the review is the approval a team repo asks for
+# anyway. Each person's latest review that approves or requests changes is the one that counts,
+# and GitHub dismisses an approval on push in team mode, so a later CI change asks again. Prints
+# "<who> (<date>)'s review", or nothing. The PR and its reviews are read only when needed.
+pull="" reviews=""
+load_reviews() {  # in this shell, not a subshell, so a read failure exits 3 and the result stays
+  [[ -z "$pull" ]] || return 0
+  pull="$(gh api "repos/$repo/pulls/$pr" --jq '{author: .user.login, head: .head.sha}')" \
+    && reviews="$(gh api "repos/$repo/pulls/$pr/reviews" --paginate \
+      --jq '.[] | {who: .user.login, type: .user.type, state, commit: .commit_id, at: .submitted_at}' \
+      | jq -s .)" \
+    && [[ -n "$pull" ]] \
+    || { echo "descopes-decided: can't read PR #$pr's reviews" >&2; exit 3; }
+}
+review_approval() {
+  jq -r --argjson pull "$pull" --argjson reviews "$reviews" '
+    [.people[].who] as $replied | .posted as $posted
+    | [$reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
+    | group_by(.who) | map(max_by(.at)) | .[]
+    | select(.state == "APPROVED" and .type == "User" and .who != $pull.author)
+    | select(.commit == $pull.head and .at > $posted and (.who | IN($replied[])))
+    | "\(.who) (\(.at[:10]))'"'"'s review"' <<<"$1" | head -n 1
 }
 
 decided=()
@@ -108,6 +135,12 @@ while IFS= read -r thread; do
     continue
   fi
   if [[ "$kind" == "CI change" ]]; then  # nothing to build: only a person's approval settles it
+    load_reviews
+    approval="$(review_approval "$thread")"
+    if [[ -n "$approval" ]]; then
+      decided+=("CI change approved by @$approval")
+      continue
+    fi
     echo "A CI change needs a person's approval: $(short "$first"). Reply Approved: <name>, <date>"
     exit 1
   fi

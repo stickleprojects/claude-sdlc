@@ -337,6 +337,8 @@ case "$2" in
   graphql) file="$FAKE_THREADS" ;;
   repos/o/r/issues/7/comments) file="$FAKE_COMMENTS" ;;
   repos/o/r/commits/abc1234/statuses) file="$FAKE_STATUSES" ;;
+  repos/o/r/pulls/7) file="$FAKE_PULL" ;;
+  repos/o/r/pulls/7/reviews) file="$FAKE_REVIEWS" ;;
   repos/o/r/statuses/abc1234) echo "$*" >> "$FAKE_POSTED"; exit 0 ;;
   *) echo "unexpected: $2" >&2; exit 1 ;;
 esac

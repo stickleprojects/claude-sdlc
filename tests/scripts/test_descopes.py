@@ -279,6 +279,72 @@ def test_descopes_status_clears_a_ci_change_once_approved(descopes):
     assert "state=success" in cleared.posted and "CI change approved by @kieron" in cleared.posted
 
 
+# --- an approving review plus a reply settles a CI change (#318) -------------------------------
+
+POSTED = "2026-11-13T10:00:00Z"  # when descope_thread's first comment, the CI thread, was posted
+
+
+def review(who="po", state="APPROVED", commit="abc1234", at="2026-11-13T12:00:00Z", kind="User"):
+    return {
+        "user": {"login": who, "type": kind},
+        "state": state,
+        "commit_id": commit,
+        "submitted_at": at,
+    }
+
+
+READ_IT = note("po", "Read the workflow change.", "2026-11-13T11:00:00Z")
+
+
+def test_a_reply_and_an_approving_review_of_the_head_settle_a_ci_change(descopes):
+    result = descopes([ci_thread(READ_IT)], reviews=[review()])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        result.stdout.strip() == "descopes decided: CI change approved by @po (2026-11-13)'s review"
+    )
+
+
+LATER = "2026-11-13T13:00:00Z"  # after the approving review()
+OTHER = note("other", "ok", "2026-11-13T11:00:00Z")
+AUTHOR = note("author", "ok", "2026-11-13T11:00:00Z")
+
+
+@pytest.mark.parametrize(
+    ("replies", "reviews"),
+    [
+        ((), [review()]),  # approved the PR but never replied in the thread
+        ((READ_IT,), []),  # replied, no review
+        ((READ_IT,), [review(state="COMMENTED")]),  # a comment isn't an approval
+        ((READ_IT,), [review(commit="old0000")]),  # approved an earlier head
+        ((READ_IT,), [review(at="2026-11-13T09:00:00Z")]),  # before the thread was posted
+        ((READ_IT,), [review(), review(state="CHANGES_REQUESTED", at=LATER)]),
+        ((READ_IT,), [review(), review(state="DISMISSED", at=LATER)]),
+        ((OTHER,), [review()]),  # the reply and the review are from different people
+        ((AUTHOR,), [review(who="author")]),  # the PR's author
+        ((READ_IT,), [review(kind="Bot")]),  # an App's approval
+    ],
+    ids=[
+        "no reply", "no review", "comment only", "older head", "before the thread",
+        "changes requested later", "dismissed", "another person replied", "the author", "a bot",
+    ],
+)  # fmt: skip
+def test_a_ci_change_needs_both_from_one_person_on_the_head(descopes, replies, reviews):
+    result = descopes([ci_thread(*replies)], reviews=reviews)
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.startswith("A CI change needs a person's approval")
+
+
+def test_unreadable_reviews_fail_closed(descopes):
+    result = descopes([ci_thread(READ_IT)], reviews_readable=False)
+    assert result.returncode == 3 and "can't read PR #7's reviews" in result.stderr
+
+
+def test_reviews_are_read_only_for_an_unapproved_ci_change(descopes, tmp_path):
+    approved = note("kieron", "Approved: Kieron, 27 Nov", "2026-11-27T11:00:00Z")
+    assert descopes([ci_thread(approved), descope_thread(approved)]).returncode == 0
+    assert "pulls/7" not in (tmp_path / "calls").read_text()
+
+
 @pytest.mark.parametrize(
     "marker",
     [
