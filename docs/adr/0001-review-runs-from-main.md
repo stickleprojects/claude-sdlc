@@ -74,6 +74,26 @@ What constrains the choice:
 
 A review App of its own, used when a repo sets it up, is #311.
 
+## Amendment (2026-11-30): a reply plus an approving review also approves a CI change
+
+**The problem (#318).** In a team repo, a PR that changes a CI file needs two steps from one person: an `Approved: <name>, <date>` reply in the thread, then the approving review that branch protection asks for. Both record the same decision.
+
+**Decision (Kieron, 30 Nov).**
+- The thread is also settled by a person who **replies in it** and gives an **approving review** of the PR.
+- The review must:
+  - be for the current head;
+  - be given after the thread was posted;
+  - come from someone other than the PR's author, and not from a bot or App;
+  - still be that person's latest review that approves or requests changes, so one that was dismissed or followed by "request changes" doesn't count.
+- The reply can say anything. The `Approved:` reply still settles the thread on its own.
+- It applies in every repo, whether or not branch protection requires an approving review. Checking that would need admin access, and counting the review never weakens the rule.
+
+**Why the reply is still needed.** An approving review approves the whole PR, not the CI files. The thread exists so a person reads those files in particular. A review alone could come from someone who read the product change and never opened the workflow. The reply, in the thread that lists the files, shows they were read. The approving review then stands in for the `Approved:` line.
+
+**How it stays in step with pushes.** Team mode dismisses stale approvals on push, so a later push needs a new approval. A push that changes the CI files again also gets a new thread (`ci-changes.sh --digest`), which needs a new reply. In solo mode, the PR's author can't approve their own PR, so the `Approved:` reply stays the only way, as before.
+
+`descopes-decided.sh` reads the PR's reviews only for a CI-change thread that has no `Approved:` reply. If they can't be read, it exits 3, which fails closed.
+
 ## Alternatives considered
 
 - **Pass our own `github_token`, so the App's check is skipped.** It gets the review running, but the PR still controls its own review (effect 2). Kieron rejected it on 27 Nov.

@@ -55,7 +55,7 @@ body="**CI change: needs approval.** This PR changes $n file$s that set CI's rul
 
 $(printf -- '- `%s`\n' "${list[@]}")
 
-They decide what runs in CI, with what permissions, who approves, and what the agent may do (ADR 0001). Read the change to each, then reply \`Approved: <name>, <date>\`. The Claude review reviews these files too, but only as advice. A later push that changes them again asks again.
+They decide what runs in CI, with what permissions, who approves, and what the agent may do (ADR 0001). Read the change to each, then reply \`Approved: <name>, <date>\`. Or reply here and approve the PR: a person's reply plus their approving review of this head also settles it. The Claude review reviews these files too, but only as advice. A later push that changes them again asks again.
 
 $marker"
 

@@ -234,9 +234,25 @@ def descopes(tmp_path):
     fake.mkdir()
     (fake / "gh").write_text(FAKE_GH_DESCOPES)
     (fake / "gh").chmod(0o755)
-    files = {n: tmp_path / f"{n}.json" for n in ("comments", "threads", "statuses")}
+    names = ("comments", "threads", "statuses", "pull", "reviews")
+    files = {n: tmp_path / f"{n}.json" for n in names}
 
-    def go(threads, reviewed="2026-11-13T10:00:00Z", status=None, script="decided", readable=True):
+    def go(
+        threads,
+        reviewed="2026-11-13T10:00:00Z",
+        status=None,
+        script="decided",
+        readable=True,
+        reviews=(),
+        head="abc1234",
+        reviews_readable=True,
+    ):
+        """`reviews`: the PR's reviews, as GitHub's REST API lists them (#318)."""
+        files["pull"].write_text(json.dumps({"user": {"login": "author"}, "head": {"sha": head}}))
+        if reviews_readable:
+            files["reviews"].write_text(json.dumps(list(reviews)))
+        else:
+            files["reviews"].unlink(missing_ok=True)
         summary_comment = {
             "user": {"login": "claude[bot]"},
             "body": "## Review\n<!-- review-findings: important=1 nit=0 -->",
@@ -259,6 +275,8 @@ def descopes(tmp_path):
             "FAKE_COMMENTS": str(files["comments"]),
             "FAKE_THREADS": str(files["threads"]),
             "FAKE_STATUSES": str(files["statuses"]),
+            "FAKE_PULL": str(files["pull"]),
+            "FAKE_REVIEWS": str(files["reviews"]),
             "FAKE_POSTED": str(tmp_path / "posted"),
             "FAKE_CALLS": str(tmp_path / "calls"),
         }
