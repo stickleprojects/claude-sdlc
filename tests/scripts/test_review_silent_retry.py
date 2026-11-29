@@ -1,4 +1,6 @@
 import json
+import re
+import shutil
 
 import pytest
 
@@ -148,3 +150,72 @@ def test_the_review_runs_once_more_when_it_posts_nothing():
     assert '--calls "$RUNNER_TEMP/claude-execution-output.json" "the review"' in calls
     assert names.index("Review once more") < names.index("List the review's tool calls")
     assert synced(".sdlc/scripts/review-denials.sh")
+
+
+def allowed(command, patterns):
+    """Whether Claude Code's `--allowedTools` lets a Bash command through: `Bash(x:*)` is a
+    prefix, `Bash(x)` the exact command."""
+    for p in patterns:
+        if p.endswith(":*") and command.startswith(p[:-2]):
+            return True
+        if command == p:
+            return True
+    return False
+
+
+def test_every_command_the_review_is_told_to_run_is_allowed():
+    """#157: on spellbound3d#287 (24 Nov) the review checked its posts with a command the
+    allowlist refused, and stopped asking for an approval CI can't give. Each `gh` command
+    the prompt names must be one the review may run."""
+    workflow = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
+    steps = workflow.split("\n      - ")
+    review = next(s for s in steps if s.startswith("name: Review\n"))
+    prompt, args = review.split("prompt: |", 1)[1].split("claude_args:", 1)
+    tools = args.split('--allowedTools "', 1)[1].split('"', 1)[0].split(",")
+    bash = [t.removeprefix("Bash(").removesuffix(")") for t in tools if t.startswith("Bash(")]
+    told = re.findall(r"`(gh [^`]+)`", prompt)
+    told += [line.strip() for line in prompt.splitlines() if line.strip().startswith("gh ")]
+    assert len(told) >= 4  # the thread, the summary and the two ways to read posts
+    for command in told:
+        assert allowed(command, bash), f"the prompt names a command the review can't run: {command}"
+
+
+def posted_step(tmp_path, posted):
+    """Run 'Check the review posted its summary' with review-posted.sh stubbed to exit `posted`."""
+    from test_review_dependabot import steps
+
+    scripts = tmp_path / ".sdlc" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(REPO / ".sdlc/scripts/review-denials.sh", scripts)
+    (scripts / "review-posted.sh").write_text(f"#!/usr/bin/env bash\nexit {posted}\n")
+    (scripts / "review-posted.sh").chmod(0o755)
+    temp = tmp_path / "runner-temp"
+    temp.mkdir()
+    refused = [{"tool_name": "Bash", "tool_input": {"command": "cat > /tmp/sum.md"}}]
+    (temp / "claude-execution-output.json").write_text(
+        json.dumps(execution_output("success", refused))
+    )
+    out = tmp_path / "out"
+    out.touch()
+    env = {"GITHUB_OUTPUT": str(out), "RUNNER_TEMP": str(temp), "PR": "7", "SINCE": "x"}
+    script = steps()["Check the review posted its summary"]["run"]
+    result = run(["bash", "-e", "-c", script], cwd=tmp_path, env=env)
+    return result, out.read_text(), temp
+
+
+def test_a_first_review_that_posts_nothing_is_a_warning_on_the_run(tmp_path):
+    # #157: a retry that passes left the run green with no sign the first review failed.
+    result, outputs, temp = posted_step(tmp_path, posted=1)
+    assert result.returncode == 0 and "posted=false" in outputs
+    assert (
+        "::warning title=The first review posted nothing::the first review: success after "
+        "10 turn(s), 1 refused tool call(s). It runs once more" in result.stdout
+    )
+    assert "  refused: Bash: cat > /tmp/sum.md" in result.stdout
+    assert (temp / "review-attempt-1.json").exists()
+
+
+def test_a_first_review_that_posted_has_no_warning(tmp_path):
+    result, outputs, _ = posted_step(tmp_path, posted=0)
+    assert result.returncode == 0 and "posted=true" in outputs
+    assert "::warning" not in result.stdout
