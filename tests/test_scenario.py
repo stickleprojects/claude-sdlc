@@ -475,6 +475,26 @@ def test_sync_reports_make_targets_the_consumer_lacks(consumer, framework_snapsh
     assert "include the pipeline's targets" not in out
 
 
+def test_sync_names_no_deploy_targets_when_claude_md_says_there_are_none(
+    consumer, framework_snapshot
+):
+    # #234: a project with nothing to deploy was told deploy-dev and deploy-prod were missing on
+    # every sync. CLAUDE.md's `Deploy targets: none` stops that; other targets are still named.
+    makefile = (consumer / "Makefile").read_text().replace(" fmt ", " ")
+    commit(consumer, "chore: drop fmt target", {"Makefile": makefile})
+    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "changed\n"})
+    before = sync(consumer, framework_snapshot, "main").stdout
+    for target in ("deploy-dev", "deploy-prod"):
+        assert f"make {target}  (optional" in before, target
+    claude_md = consumer / "CLAUDE.md"
+    text = claude_md.read_text() if claude_md.exists() else ""
+    commit(consumer, "docs: nothing to deploy", {"CLAUDE.md": text + "\nDeploy targets: none\n"})
+    commit(framework_snapshot, "fix: another change", {".sdlc/REVIEW.md": "changed again\n"})
+    out = sync(consumer, framework_snapshot, "main").stdout
+    assert "deploy-dev" not in out and "deploy-prod" not in out
+    assert "make fmt  (stack contract" in out and "make coverage  (optional" in out
+
+
 def test_sync_asks_for_the_include_and_names_targets_it_replaces(consumer, framework_snapshot):
     makefile = (consumer / "Makefile").read_text().replace("include .sdlc/sdlc.mk\n", "")
     makefile += "\nstatus:\n\t@echo ours\n"
@@ -726,8 +746,7 @@ def test_sync_says_when_it_cant_read_the_fork_approval_policy(
 ):
     out = runner_sync(consumer, framework_snapshot, tmp_path)  # no policy: the API call fails
     assert (
-        "not checked: SDLC_RUNNER is set, but can't read whether fork PR workflows need approval"
-        in out
+        "not checked (needs admin): whether fork PR workflows need approval, for SDLC_RUNNER" in out
     )
 
 
@@ -837,13 +856,13 @@ def test_sync_says_local_only_blocks_every_framework_action(consumer, framework_
 
 def test_sync_says_when_it_cant_read_the_allowlist(consumer, framework_snapshot, tmp_path):
     out = actions_sync(consumer, framework_snapshot, tmp_path)  # selected, list unreadable
-    assert "not checked: o/r allows only selected actions, but can't read which" in out
+    assert "not checked (needs admin): the selected actions o/r allows" in out
     assert "actions/upload-artifact" in out
 
 
 def test_sync_says_when_it_cant_read_the_actions_setting(consumer, framework_snapshot, tmp_path):
     unreadable = actions_sync(consumer, framework_snapshot, tmp_path, allowed="unreadable")
-    assert "not checked: can't read which actions o/r allows (needs admin)" in unreadable
+    assert "not checked (needs admin): the actions o/r allows" in unreadable
     assert "ERROR" not in unreadable
 
 
@@ -902,7 +921,7 @@ def test_sync_says_when_it_cant_read_dependabot_secrets(consumer, framework_snap
     out = bots_sync(
         consumer, framework_snapshot, tmp_path, "dependabot", FAKE_GH_DEPENDABOT_SECRETS="forbidden"
     )
-    assert "not checked: SDLC_REVIEW_EXTRA_BOTS names Dependabot, but can't read" in out
+    assert "not checked (needs admin): o/r's Dependabot secrets, which need" in out
     assert "WARNING" not in out
 
 
@@ -979,7 +998,24 @@ def test_sync_says_when_it_cant_check_auto_merge(consumer, framework_snapshot, t
     out = sync_with_gh(
         consumer, framework_snapshot, tmp_path, variables=f"{APP_VARS} SDLC_AUTO_MERGE", **ALL_SET
     ).stdout
-    assert "not checked: SDLC_AUTO_MERGE is set, but can't read main's branch protection" in out
+    assert "not checked (needs admin): main's branch protection, for SDLC_AUTO_MERGE" in out
+
+
+def test_sync_folds_what_only_an_admin_can_read_into_one_line(
+    consumer, framework_snapshot, tmp_path
+):
+    # #234: spellbound3d's syncs printed the same "not checked (needs admin)" lines every time.
+    out = sync_with_gh(
+        consumer,
+        framework_snapshot,
+        tmp_path,
+        variables=f"{APP_VARS} SDLC_AUTO_MERGE SDLC_RUNNER",
+        **ALL_SET,
+    ).stdout
+    admin = [line for line in out.splitlines() if "needs admin" in line]
+    assert len(admin) == 1, admin
+    assert "main's branch protection, for SDLC_AUTO_MERGE; " in admin[0]
+    assert "whether fork PR workflows need approval, for SDLC_RUNNER" in admin[0]
 
 
 def test_numbered_criteria_fail_on_the_consumer_spec_pr(consumer):

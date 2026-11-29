@@ -74,6 +74,9 @@ def test_every_line_is_a_known_record_with_its_fields():
             assert len(r) == 4, r
             name, minimum, install = r[1:]
             assert minimum == "-" or VERSION.match(minimum), r
+            if install == "-":  # a minimum only: another list installs it
+                assert minimum != "-", f"{name}: an install of - needs a minimum to state"
+                continue
             kind, _, value = install.partition(":")
             assert kind in ("exact", "distro", "with") and value, r
         else:
