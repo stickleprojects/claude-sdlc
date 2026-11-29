@@ -245,6 +245,13 @@ jobs:
             The body is the whole summary. Never put a shorter one after `||`: if the command
             fails, run it again as its own command with the same whole body, without
             --edit-last if it failed because there is no comment to edit.
+            No one can approve a refused command here, and nothing can be written (no file,
+            no redirection, no `cd`). Run each post, a thread or the summary, as its own
+            command with its body inline, never joined to another: if one part is refused,
+            none of it runs. To see what you've posted, run exactly
+            `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`
+            or `gh pr view ${{ github.event.pull_request.number }} --comments`. Never stop to
+            ask for approval: the review ends with its summary posted.
             A Nit with no thread is its own line in the summary, starting `- **Nit:**`. Never
             refer to a finding as "above": the PR shows only what you post.
             End it with the hidden count line, <!-- review-findings: important=<N> nit=<M> -->:
@@ -258,8 +265,9 @@ jobs:
           claude_args: >-
             --max-turns 30
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments -f subject_type=file:*),Read,Grep,Glob"
-      # The action can end "successfully" having posted nothing: four tool calls refused on #129,
-      # #147 and #155 (#157). Say in the log which calls were refused, keep that run's output,
+      # The action can end "successfully" having posted nothing: tool calls refused on #129, #155
+      # and spellbound3d#287, where the post was joined to a refused write (#157). Say in the log
+      # which calls were refused, keep that run's output,
       # and review once more before failing. The retry is the same step: keep the two identical
       # (tests/scripts/test_review_silent_retry.py checks it).
       - name: Check the review posted its summary
@@ -347,6 +355,13 @@ jobs:
             The body is the whole summary. Never put a shorter one after `||`: if the command
             fails, run it again as its own command with the same whole body, without
             --edit-last if it failed because there is no comment to edit.
+            No one can approve a refused command here, and nothing can be written (no file,
+            no redirection, no `cd`). Run each post, a thread or the summary, as its own
+            command with its body inline, never joined to another: if one part is refused,
+            none of it runs. To see what you've posted, run exactly
+            `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`
+            or `gh pr view ${{ github.event.pull_request.number }} --comments`. Never stop to
+            ask for approval: the review ends with its summary posted.
             A Nit with no thread is its own line in the summary, starting `- **Nit:**`. Never
             refer to a finding as "above": the PR shows only what you post.
             End it with the hidden count line, <!-- review-findings: important=<N> nit=<M> -->:

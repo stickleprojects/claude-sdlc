@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -148,3 +149,31 @@ def test_the_review_runs_once_more_when_it_posts_nothing():
     assert '--calls "$RUNNER_TEMP/claude-execution-output.json" "the review"' in calls
     assert names.index("Review once more") < names.index("List the review's tool calls")
     assert synced(".sdlc/scripts/review-denials.sh")
+
+
+def allowed(command, patterns):
+    """Whether Claude Code's `--allowedTools` lets a Bash command through: `Bash(x:*)` is a
+    prefix, `Bash(x)` the exact command."""
+    for p in patterns:
+        if p.endswith(":*") and command.startswith(p[:-2]):
+            return True
+        if command == p:
+            return True
+    return False
+
+
+def test_every_command_the_review_is_told_to_run_is_allowed():
+    """#157: on spellbound3d#287 (24 Nov) the review checked its posts with a command the
+    allowlist refused, and stopped asking for an approval CI can't give. Each `gh` command
+    the prompt names must be one the review may run."""
+    workflow = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
+    steps = workflow.split("\n      - ")
+    review = next(s for s in steps if s.startswith("name: Review\n"))
+    prompt, args = review.split("prompt: |", 1)[1].split("claude_args:", 1)
+    tools = args.split('--allowedTools "', 1)[1].split('"', 1)[0].split(",")
+    bash = [t.removeprefix("Bash(").removesuffix(")") for t in tools if t.startswith("Bash(")]
+    told = re.findall(r"`(gh [^`]+)`", prompt)
+    told += [line.strip() for line in prompt.splitlines() if line.strip().startswith("gh ")]
+    assert len(told) >= 4  # the thread, the summary and the two ways to read posts
+    for command in told:
+        assert allowed(command, bash), f"the prompt names a command the review can't run: {command}"
