@@ -277,3 +277,21 @@ def test_descopes_status_clears_a_ci_change_once_approved(descopes):
     approved = note("kieron", "Approved: Kieron, 27 Nov", "2026-11-27T11:00:00Z")
     cleared = descopes([ci_thread(approved)], status=status, script="status")
     assert "state=success" in cleared.posted and "CI change approved by @kieron" in cleared.posted
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "CI change: needs approval",
+        "Descope: needs approval",
+        "Session decisions: needs approval",
+        "Plan changes: needs approval",
+    ],
+)
+def test_a_finding_that_quotes_a_marker_is_not_that_thread(descopes, marker):
+    # #334: a finding about these scripts quotes their markers; only the thread's start counts.
+    quoted = f"**Important (engineer decides):** The check posts no new `{marker}` thread here."
+    for by in ("github-actions", "claude"):
+        result = descopes([descope_thread(first=quoted, by=by)])
+        assert result.returncode == 0, (by, result.stdout)
+        assert result.stdout.strip() == "no descopes to approve"

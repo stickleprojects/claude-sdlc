@@ -51,6 +51,9 @@ if [[ -z "$marker" ]]; then
   exit 1
 fi
 
+# A needs-approval marker counts only where those threads put it: at the start, or right after
+# the `**Important…:**` lead-in. A finding that quotes one mid-text isn't one (#334).
+lead='^\\s*(\\*\\*Important[^*]*\\*\\*:?\\s*)?(\\*\\*)?'
 # Unresolved threads the reviewer started with **Important or **Nit, one line each. The job's CI-change
 # thread shares the reviewer's login (ADR 0001) and is no finding: descopes-decided.sh holds it.
 query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
@@ -63,7 +66,7 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
     .data.repository.pullRequest.reviewThreads.nodes[]
     | select(.isResolved | not) | .comments.nodes[0]
     | select(.author.login | sub(\"\\\\[bot\\\\]\$\"; \"\") | IN($logins_json[]))
-    | select(.body | test(\"CI change: needs approval\") | not)
+    | select(.body | test(\"${lead}CI change: needs approval\") | not)
     | .body | capture(\"^\\\\s*\\\\*\\\\*(?<kind>Important|Nit)\\\\b\") | .kind")" \
   || { echo "review-findings: can't read PR #$pr's review threads" >&2; exit 3; }
 open="$(grep -cx Important <<<"$threads")"
