@@ -274,8 +274,13 @@ main() {
       /^[a-zA-Z0-9][^$#\/\t=]*:([^=]|$)/ && !skip {
         split($0, a, ":"); n = split(a[1], t, " "); for (i = 1; i <= n; i++) print t[i] }
       { skip = 0 }')" || true  # make exits 2 here: the probe target doesn't exist
+    # CLAUDE.md's `Deploy targets: none` says the project has nothing to deploy, so the sync
+    # stops naming deploy-dev and deploy-prod every time (#234, .sdlc/docs/settings.md).
+    local no_deploy=""
+    grep -qiE '^(- )?Deploy targets:[[:space:]]*`?none`?[[:space:]]*$' CLAUDE.md 2>/dev/null && no_deploy=1
     for line in "${contract_targets[@]}" "${optional_targets[@]}"; do
       t="${line%% *}"
+      [[ -n "$no_deploy" && "$t" == deploy-* ]] && continue
       grep -qxF -- "$t" <<<"$have" || missing+=("$line")
     done
     ((${#missing[@]})) || return 0
@@ -288,7 +293,9 @@ main() {
     # Plain strings, not arrays: under set -u, bash before 4.4 (macOS) treats an empty
     # array's expansion as an unbound variable.
     local url gh_repo secrets="" vars="" line kind name uses rc
-    local have="" missing="" n_missing=0 unknown="" out=""
+    local have="" missing="" n_missing=0 unknown="" out="" admin=""
+    # What only an admin can read, gathered into one line at the end (#234): the same
+    # "not checked" lines every sync get ignored, and then a real one is missed.
     url="$(git remote get-url origin 2>/dev/null)" || return 0
     [[ "$url" =~ github\.com[:/]([^/]+/[^/]+)$ ]] || return 0
     gh_repo="${BASH_REMATCH[1]%.git}"
@@ -348,7 +355,7 @@ main() {
           fi
         fi
       else
-        out+="  not checked: SDLC_AUTO_MERGE is set, but can't read main's branch protection (needs admin)."$'\n'
+        admin+="; main's branch protection, for SDLC_AUTO_MERGE"
       fi
     fi
     local private policy runner_var=""
@@ -363,7 +370,7 @@ main() {
         policy="$(gh api "repos/$gh_repo/actions/permissions/fork-pr-contributor-approval" \
           --jq .approval_policy 2>/dev/null)" || policy=""
         if [[ -z "$policy" ]]; then
-          out+="  not checked: $runner_var is set, but can't read whether fork PR workflows need approval (needs admin). Check Settings > Actions > General (.sdlc/docs/self-hosted-runner.md)."$'\n'
+          admin+="; whether fork PR workflows need approval, for $runner_var (Settings > Actions > General, .sdlc/docs/self-hosted-runner.md)"
         elif [[ "$policy" != all_external_contributors ]]; then
           out+="  WARNING: $runner_var is set on a public repo, but some fork PRs run their workflows without approval ($policy). A fork PR can edit its workflow to run on your runner. In Settings > Actions > General, choose 'Require approval for all external contributors' (.sdlc/docs/self-hosted-runner.md)."$'\n'
         fi
@@ -396,7 +403,7 @@ main() {
             done <<<"$needed"
             blocked="${blocked# }"
           else
-            out+="  not checked: $gh_repo allows only selected actions, but can't read which (needs admin). The workflows need: $(paste -sd ' ' <<<"$needed") (.sdlc/docs/self-hosted-runner.md)."$'\n'
+            admin+="; which of the selected actions $gh_repo allows, where the workflows need $(paste -sd ' ' <<<"$needed") (.sdlc/docs/self-hosted-runner.md)"
           fi
           ;;
       esac
@@ -404,7 +411,7 @@ main() {
         out+="  ERROR: $gh_repo's allowed actions leave out $blocked, so the workflows that use them fail at startup. Add each as <name>@* in Settings > Actions > General (.sdlc/docs/self-hosted-runner.md)."$'\n'
       fi
     else
-      out+="  not checked: can't read which actions $gh_repo allows (needs admin)."$'\n'
+      admin+="; which actions $gh_repo allows (.sdlc/docs/self-hosted-runner.md)"
     fi
     local bots dependabot_secrets
     if set_in variable SDLC_REVIEW_EXTRA_BOTS; then
@@ -412,7 +419,7 @@ main() {
         out+="  not checked: SDLC_REVIEW_EXTRA_BOTS is set, but can't read its value, so can't tell whether it names Dependabot."$'\n'
       elif [[ ",${bots// /}," == *",dependabot,"* || ",${bots// /}," == *",dependabot[bot],"* ]]; then
         if ! dependabot_secrets="$(gh api "repos/$gh_repo/dependabot/secrets" --jq '.secrets[].name' 2>/dev/null)"; then
-          out+="  not checked: SDLC_REVIEW_EXTRA_BOTS names Dependabot, but can't read $gh_repo's Dependabot secrets (needs admin). Dependabot PRs get only those, so the review needs CLAUDE_CODE_OAUTH_TOKEN there too."$'\n'
+          admin+="; $gh_repo's Dependabot secrets, which need CLAUDE_CODE_OAUTH_TOKEN since SDLC_REVIEW_EXTRA_BOTS names Dependabot"
         elif ! grep -qxF CLAUDE_CODE_OAUTH_TOKEN <<<"$dependabot_secrets"; then
           out+="  WARNING: SDLC_REVIEW_EXTRA_BOTS names Dependabot, but CLAUDE_CODE_OAUTH_TOKEN isn't a Dependabot secret in $gh_repo, and Dependabot PRs get only those. Their review fails until it is: gh secret set CLAUDE_CODE_OAUTH_TOKEN --app dependabot (an organization's Dependabot secret also works)."$'\n'
         fi
@@ -421,6 +428,7 @@ main() {
     for kind in $unknown; do
       out+="  not checked: can't read $gh_repo's $kind names, its own or its organization's (needs admin or maintain access)."$'\n'
     done
+    [[ -z "$admin" ]] || out+="  not checked (needs admin): ${admin#; }."$'\n'
     [[ -n "$out" ]] || return 0
     echo "secrets and variables the workflows use, in $gh_repo (its own and its organization's):"
     printf '%s' "$out"
