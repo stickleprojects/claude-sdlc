@@ -19,10 +19,15 @@ jobs:
     # Public repo: only the owner and collaborators can trigger Claude (and spend the token).
     # Only people: a comment by a bot, including the agent's own App identity, never starts
     # the mention bot, so agents can't trigger each other in a loop.
+    # Not on a fork's PR (#306). A review comment on one would check out the fork's merge commit
+    # below and run its setup-stack, so it's skipped before any step. A conversation comment's
+    # event doesn't say where the branch is: the job checks out main, and the action itself
+    # skips a fork's PR before it checks anything out (allow_fork_prs, below).
     if: >-
       github.event.comment.user.type == 'User' &&
       contains(github.event.comment.body, '@claude') &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.SDLC_RUNNER && !github.event.issue.pull_request && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && vars.SDLC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
@@ -33,4 +38,7 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The action's default, stated so a change to it is a visible CI change (#306): on a
+          # fork's PR it would check out the fork's code and run it with this job's secrets.
+          allow_fork_prs: "false"
           claude_args: --max-turns 30
