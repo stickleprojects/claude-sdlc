@@ -15,7 +15,8 @@
 # `Approved: <name>, <date>` reply settles it (descopes-decided.sh).
 #
 # --digest prints one hash of those files' diff instead, so a new thread can be posted when the
-# change differs from the one a person approved. It prints nothing when no file on the list
+# change differs from the one a person approved. It hashes only the PR's own added and removed
+# lines, so an update from main that doesn't touch them keeps it. It prints nothing when no file on the list
 # changed. --filter is for a caller that has the PR's file list but not its commits
 # (auto-merge.sh).
 #
@@ -57,9 +58,14 @@ mapfile -t -d '' files < <(on_the_list -z < "$changed")
 
 ((${#files[@]})) || exit 0
 if [[ "$mode" == --digest ]]; then
-  diff="$(git --literal-pathspecs diff --no-renames "$fork" "$head" -- "${files[@]}")" \
-    || { echo "ci-changes: can't diff $fork with $head" >&2; exit 3; }
-  sha256sum <<<"$diff" | cut -c1-16
+  # Only the PR's own lines (#316): no context (-U0), and without the hunks' line numbers and the
+  # blob ids on `index`, which change when main edits elsewhere in the same file. An update from
+  # main that leaves the PR's lines alone keeps the digest, and so the approval. --binary keeps a
+  # binary file's content in the diff, since without the blob ids nothing else would show it.
+  diff="$(git --literal-pathspecs diff --no-renames --no-color --binary -U0 "$fork" "$head" \
+    -- "${files[@]}")" || { echo "ci-changes: can't diff $fork with $head" >&2; exit 3; }
+  sed -E -e '/^index [0-9a-f]+\.\.[0-9a-f]+/d' -e 's/^@@ .* @@.*$/@@/' <<<"$diff" \
+    | sha256sum | cut -c1-16
 else
   printf '%s\n' "${files[@]}"
 fi

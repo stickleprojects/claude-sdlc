@@ -88,6 +88,58 @@ def test_the_digest_changes_with_the_ci_diff_only(repo):
     assert changes(repo, "--digest").stdout.strip() != first
 
 
+WORKFLOW = ".github/workflows/sdlc-ci.yml"
+LINES = "".join(f"line {i}\n" for i in range(1, 21))
+
+
+def update_from_main(repo, content):
+    """main edits the workflow, and the PR merges main in, as GitHub's "Update branch" does."""
+    git(repo, "checkout", "-q", "main")
+    commit(repo, "main edits the workflow", {WORKFLOW: content})
+    git(repo, "checkout", "-q", "pr")
+    git(repo, "merge", "-q", "--no-edit", "main")
+
+
+@pytest.fixture
+def pr_moves_a_line(repo):
+    """A long workflow on main, and a PR that changes its line 15."""
+    git(repo, "checkout", "-q", "main")
+    commit(repo, "long workflow", {WORKFLOW: LINES})
+    git(repo, "checkout", "-q", "pr")
+    git(repo, "merge", "-q", "--no-edit", "main")
+    commit(repo, "ci", {WORKFLOW: LINES.replace("line 15\n", "line 15 changed\n")})
+    return repo
+
+
+def test_an_update_from_main_that_leaves_the_prs_lines_alone_keeps_the_digest(pr_moves_a_line):
+    # #316: on #314 main edited near the PR's line, the branch was updated, and the job asked
+    # for a second approval of the same one-line change.
+    repo = pr_moves_a_line
+    first = changes(repo, "--digest").stdout.strip()
+    on_main = LINES.replace("line 2\n", "line 2 on main\n").replace("line 13\n", "line 13 main\n")
+    update_from_main(repo, on_main + "line 21 on main\n")
+    assert changes(repo).stdout.split() == [WORKFLOW]
+    assert changes(repo, "--digest").stdout.strip() == first
+
+
+def test_a_change_to_the_prs_own_line_changes_the_digest(pr_moves_a_line):
+    repo = pr_moves_a_line
+    first = changes(repo, "--digest").stdout.strip()
+    commit(repo, "ci again", {WORKFLOW: LINES.replace("line 15\n", "line 15 changed again\n")})
+    assert changes(repo, "--digest").stdout.strip() != first
+
+
+def test_a_binary_file_on_the_list_changes_the_digest_with_its_content(repo):
+    path = repo / ".github" / "logo.png"
+    path.write_bytes(b"\x89PNG\x00one")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "binary")
+    first = changes(repo, "--digest").stdout.strip()
+    path.write_bytes(b"\x89PNG\x00two")
+    git(repo, "commit", "-q", "-am", "binary again")
+    assert changes(repo, "--digest").stdout.strip() != first
+
+
 def test_bad_usage_and_unknown_commits(repo):
     for args in ((), ("main",), ("main", "pr", "--all")):
         assert run(["bash", str(SCRIPT), *args], cwd=repo).returncode == 2, args
