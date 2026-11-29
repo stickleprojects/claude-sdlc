@@ -50,6 +50,9 @@ reviewed="$(gh api "repos/$repo/issues/$pr/comments" --paginate \
   || { echo "descopes-decided: can't read PR #$pr's comments" >&2; exit 3; }
 reviewed="$(sort <<<"$reviewed" | tail -1)"
 
+# A needs-approval marker counts only where those threads put it: at the start, or right after
+# the `**Important…:**` lead-in. A finding that quotes one mid-text isn't one (#334).
+lead='^\\s*(\\*\\*Important[^*]*\\*\\*:?\\s*)?(\\*\\*)?'
 # One JSON line per descope thread: its first line, and the people's replies in order.
 query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -61,13 +64,13 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
   -F name="${repo#*/}" -F pr="$pr" --jq "
     .data.repository.pullRequest.reviewThreads.nodes[] | .isResolved as \$resolved | .comments.nodes
     | select(length > 0)
-    | select(.[0].body | test(\"(Descope|Plan changes|Session decisions|CI change): needs approval\"))
-    | (.[0].body | test(\"CI change: needs approval\")) as \$ci
+    | select(.[0].body | test(\"${lead}(Descope|Plan changes|Session decisions|CI change): needs approval\"))
+    | (.[0].body | test(\"${lead}CI change: needs approval\")) as \$ci
     | select(.[0].author.login // \"\" | sub(\"\\\\[bot\\\\]\$\"; \"\") as \$l
              | if \$ci then \$l == \"$ci_login\" else (\$l | IN($logins_json[])) end)
     | {kind: (if \$ci then \"CI change\"
-              elif (.[0].body | test(\"Session decisions: needs approval\")) then \"session decision\"
-              elif (.[0].body | test(\"Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
+              elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
+              elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
        resolved: \$resolved,
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
        people: [.[1:][] | select(.author.__typename == \"User\")

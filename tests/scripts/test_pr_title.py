@@ -395,3 +395,16 @@ def test_v0_11_0_upgrade_steps_match_what_the_sync_prints():
     assert ".sdlc-local/skills/security-policy/SKILL.md" in steps
     assert (REPO / ".sdlc/docs/overrides.md").is_file() and ".sdlc/docs/overrides.md" in notes
     assert re.findall(r"^(\d)\. ", steps, re.M) == [str(n) for n in range(1, 9)]
+
+
+def test_review_findings_counts_a_finding_that_quotes_the_ci_marker(review_findings):
+    # #334: on #333 the one Important finding said "no new `CI change: needs approval` thread is
+    # posted", was taken for the CI thread, and the job reported 0 threads for 1 finding.
+    quoted = (
+        "**Important (engineer decides):** The digest drops the position, so no new "
+        "`CI change: needs approval` thread is posted."
+    )
+    found = [thread(quoted, login="github-actions"), thread(CI_THREAD, login="github-actions")]
+    result = review_findings([summary(1)], found, logins=["github-actions[bot]"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 open Important finding(s)" in result.stdout
