@@ -252,6 +252,9 @@ jobs:
             `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`
             or `gh pr view ${{ github.event.pull_request.number }} --comments`. Never stop to
             ask for approval: the review ends with its summary posted.
+            Never fail silently. If a command fails or is refused, say in the summary which
+            one and the error it gave, and carry on another allowed way. If the summary
+            itself can't be posted, end by naming the command and its error.
             A Nit with no thread is its own line in the summary, starting `- **Nit:**`. Never
             refer to a finding as "above": the PR shows only what you post.
             End it with the hidden count line, <!-- review-findings: important=<N> nit=<M> -->:
@@ -280,7 +283,10 @@ jobs:
             echo "posted=true" >> "$GITHUB_OUTPUT"
           else
             echo "posted=false" >> "$GITHUB_OUTPUT"
-            .sdlc/scripts/review-denials.sh "$RUNNER_TEMP/claude-execution-output.json" "the first review"
+            why="$(.sdlc/scripts/review-denials.sh "$RUNNER_TEMP/claude-execution-output.json" "the first review")"
+            echo "$why"
+            # On the run's page too, so a retry that passes doesn't hide the failure (#157).
+            echo "::warning title=The first review posted nothing::$(head -n 1 <<<"$why"). It runs once more; the claude-review-output artifact keeps its session for 7 days."
             cp "$RUNNER_TEMP/claude-execution-output.json" "$RUNNER_TEMP/review-attempt-1.json" 2>/dev/null || true
           fi
       # The first review may have posted threads: read them again for the retry.
@@ -362,6 +368,9 @@ jobs:
             `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`
             or `gh pr view ${{ github.event.pull_request.number }} --comments`. Never stop to
             ask for approval: the review ends with its summary posted.
+            Never fail silently. If a command fails or is refused, say in the summary which
+            one and the error it gave, and carry on another allowed way. If the summary
+            itself can't be posted, end by naming the command and its error.
             A Nit with no thread is its own line in the summary, starting `- **Nit:**`. Never
             refer to a finding as "above": the PR shows only what you post.
             End it with the hidden count line, <!-- review-findings: important=<N> nit=<M> -->:
@@ -401,9 +410,15 @@ jobs:
             description="No AI review: a Dependabot update, so a person reviews it by hand"
           elif ! .sdlc/scripts/review-posted.sh "$PR" "$SINCE"; then
             echo "reported=true" >> "$GITHUB_OUTPUT"
+            # No session output means the model never ran: the action skipped or failed first.
+            if [[ -s "$RUNNER_TEMP/claude-execution-output.json" ]]; then
+              description="The review ran but posted no summary: add the review label to run it again"
+            else
+              description="The review never started (see the Review step's log): add the review label to run it again"
+            fi
+            echo "::error title=No review posted::$description. $(.sdlc/scripts/review-denials.sh "$RUNNER_TEMP/claude-execution-output.json" "the last review" | head -n 1)"
             gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f state=failure \
-              -f context=claude-review \
-              -f description="The review ran but posted no summary: add the review label to run it again"
+              -f context=claude-review -f description="$description"
             exit 1
           # Each Important finding needs an open thread, or conversation resolution can't hold
           # the merge on it (#130): the gate checks what the review found, not only that it ran.

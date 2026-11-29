@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 
 import pytest
 
@@ -177,3 +178,44 @@ def test_every_command_the_review_is_told_to_run_is_allowed():
     assert len(told) >= 4  # the thread, the summary and the two ways to read posts
     for command in told:
         assert allowed(command, bash), f"the prompt names a command the review can't run: {command}"
+
+
+def posted_step(tmp_path, posted):
+    """Run 'Check the review posted its summary' with review-posted.sh stubbed to exit `posted`."""
+    from test_review_dependabot import steps
+
+    scripts = tmp_path / ".sdlc" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(REPO / ".sdlc/scripts/review-denials.sh", scripts)
+    (scripts / "review-posted.sh").write_text(f"#!/usr/bin/env bash\nexit {posted}\n")
+    (scripts / "review-posted.sh").chmod(0o755)
+    temp = tmp_path / "runner-temp"
+    temp.mkdir()
+    refused = [{"tool_name": "Bash", "tool_input": {"command": "cat > /tmp/sum.md"}}]
+    (temp / "claude-execution-output.json").write_text(
+        json.dumps(execution_output("success", refused))
+    )
+    out = tmp_path / "out"
+    out.touch()
+    env = {"GITHUB_OUTPUT": str(out), "RUNNER_TEMP": str(temp), "PR": "7", "SINCE": "x"}
+    script = steps()["Check the review posted its summary"]["run"]
+    result = run(["bash", "-e", "-c", script], cwd=tmp_path, env=env)
+    return result, out.read_text(), temp
+
+
+def test_a_first_review_that_posts_nothing_is_a_warning_on_the_run(tmp_path):
+    # #157: a retry that passes left the run green with no sign the first review failed.
+    result, outputs, temp = posted_step(tmp_path, posted=1)
+    assert result.returncode == 0 and "posted=false" in outputs
+    assert (
+        "::warning title=The first review posted nothing::the first review: success after "
+        "10 turn(s), 1 refused tool call(s). It runs once more" in result.stdout
+    )
+    assert "  refused: Bash: cat > /tmp/sum.md" in result.stdout
+    assert (temp / "review-attempt-1.json").exists()
+
+
+def test_a_first_review_that_posted_has_no_warning(tmp_path):
+    result, outputs, _ = posted_step(tmp_path, posted=0)
+    assert result.returncode == 0 and "posted=true" in outputs
+    assert "::warning" not in result.stdout
