@@ -402,11 +402,21 @@ jobs:
           # A "Descope: needs approval" thread waits for a person's decision, which the
           # thread's replies record (#132), and so does a "CI change: needs approval" one (#293). sdlc-descopes.yml re-checks it on each reply and
           # each review of the PR, since resolving a thread sends no event.
-          if ! decided="$(.sdlc/scripts/descopes-decided.sh "$PR")"; then
+          # Waiting on a person (code 1) fails `claude-review` but not this job (#319): the review
+          # did its work, and the approval updates the status without rerunning the job, so a red
+          # job would stay red. A check that couldn't run (any other code) fails both.
+          rc=0
+          decided="$(.sdlc/scripts/descopes-decided.sh "$PR")" || rc=$?
+          if ((rc != 0)); then
             echo "reported=true" >> "$GITHUB_OUTPUT"
+            [[ $rc == 1 ]] || decided=""
             gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f state=failure \
               -f context=claude-review \
               -f description="$(cut -c1-140 <<<"${decided:-The descope check could not run: add the review label to run it again}")"
+            if ((rc == 1)); then
+              echo "::notice::The review is done. claude-review waits for a person: $decided"
+              exit 0
+            fi
             exit 1
           fi
           [[ "$decided" == "no descopes to approve" ]] || description="$(cut -c1-140 <<<"$description; $decided")"
