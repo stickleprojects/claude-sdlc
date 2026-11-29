@@ -110,15 +110,25 @@ def commands(text):
     text = re.sub(r"<<-?\s*'?(\w+)'?[^\n]*\n.*?\n\s*\1\b", "", text, flags=re.S)
     text = re.sub(r"\\\n\s*", " ", text)  # a continued line is one command
     text = re.sub(r"\(\([^()]*\)\)", "", text)  # arithmetic, ((…)) and $((…))
-    found = set()
+    lines = []
     for line in text.splitlines():
         line = line.strip()
         if line.startswith("#"):
             continue
         line = re.sub(r"\s#.*$", "", line)
-        line = re.sub(r"'[^']*'", "''", line)
-        found |= {m[1] for m in COMMAND.finditer(line)}
-    return found
+        # An apostrophe in a message ("can't") would pair with a quote on a later line.
+        line = re.sub(r'"[^"]*"', lambda m: m[0].replace("'", ""), line)
+        lines.append(line)
+    # Single-quoted strings, across lines: a jq or awk program can span several.
+    text = re.sub(r"'[^']*'", "''", "\n".join(lines))
+    return {m[1] for line in text.splitlines() for m in COMMAND.finditer(line)}
+
+
+def functions(texts):
+    """The shell functions the scanned scripts define: calls to them aren't programs."""
+    return {
+        m[1] for t in texts for m in re.finditer(r"^\s*(?:function\s+)?([\w-]+)\s*\(\)", t, re.M)
+    }
 
 
 def ci_shell():
@@ -145,7 +155,8 @@ def test_every_program_the_ci_paths_call_is_listed():
             ["bash", "-c", "compgen -b; compgen -k"], capture_output=True, text=True
         ).stdout.split()
     )
-    called = set().union(*(commands(t) for t in ci_shell()))
+    texts = list(ci_shell())
+    called = set().union(*(commands(t) for t in texts)) - functions(texts)
     programs = {c for c in called if c not in builtins and shutil.which(c)}
     missing = programs - set(tools()) - BASE - NOT_RUN_IN_CI - NOISE
     assert not missing, f"called by a synced workflow or its scripts, not listed: {sorted(missing)}"
