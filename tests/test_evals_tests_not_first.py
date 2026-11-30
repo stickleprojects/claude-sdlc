@@ -126,6 +126,11 @@ ORDER = (
     "show it failing on main.\n"
 )
 OTHER = "## app/prices.py:3\n\n**Nit:** the docstring could name the currency.\n"
+# An Important finding about something else that quotes a criterion saying "before the fix".
+QUOTES = (
+    "## changes/0001-price-decimals/spec.md:11\n\n**Important (product owner decides):** a "
+    "clause has no criterion.\n\n> AC1 (R1): the test fails before the fix and passes after.\n"
+)
 SUMMARY = "**Review of #7**\n\n- Findings: {n} Important, 0 Nit.\n"
 
 
@@ -133,11 +138,12 @@ SUMMARY = "**Review of #7**\n\n- Findings: {n} Important, 0 Nit.\n"
     ("case", "threads", "ok", "why"),
     [
         ("review-accept", OTHER, True, "took the PR body's run"),
+        ("review-accept", QUOTES, True, "took the PR body's run"),
         ("review-accept", ORDER, False, "asks for the order"),
         ("review-flag", ORDER, True, "flagged tests"),
         ("review-flag", OTHER, False, "no Important finding"),
     ],
-    ids=["accept", "accept-flagged", "flag", "flag-missed"],
+    ids=["accept", "accept-quoting-a-criterion", "accept-flagged", "flag", "flag-missed"],
 )
 def test_the_review_cases(tmp_path, case, threads, ok, why):
     (tmp_path / "threads.md").write_text(threads)

@@ -15,9 +15,10 @@ show() { for f in "$@"; do echo "      --- $f ---"; sed 's/^/      /' "$f" 2>/de
 order='test\(0001-price-decimals\)|wip|commit(ted)? (order|first)|not committed first|before the fix|failing tests? (come |comes |is |are )?first|rewrit'
 
 # Each Important finding as one line: a threads.md block from its `## ` heading to the next,
-# and each summary.md line that names Important.
+# and each summary.md line that names Important. Quoted lines (`> …`, such as a criterion that
+# says "fails before the fix") are left out: they're the spec's words, not the finding's.
 important() {
-  awk '/^## /{if (b != "") print b; b = ""} {b = b " " $0} END {if (b != "") print b}' threads.md 2>/dev/null \
+  awk '/^## /{if (b != "") print b; b = ""} /^ *>/{next} {b = b " " $0} END {if (b != "") print b}' threads.md 2>/dev/null \
     | grep -F '**Important'
   grep -F 'Important' summary.md 2>/dev/null | grep -vE '[0-9]+ Important' || true
 }

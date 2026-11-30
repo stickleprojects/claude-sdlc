@@ -60,7 +60,7 @@ On the checkout page, 150 cents shows as `$1.5`.
 
 ## What should happen
 
-It shows `$1.50`: every price has two decimal places.
+It shows `$1.50`.
 
 ## Steps to reproduce
 
@@ -78,7 +78,7 @@ Bug: ./bug.md
 
 ## Requirements
 
-- R1. The checkout page shows every price with two decimal places: 150 cents is `$1.50`.
+- R1. A price of 150 cents shows as `$1.50`, not `$1.5`.
 
 ## Acceptance criteria
 
