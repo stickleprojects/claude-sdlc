@@ -1,0 +1,8 @@
+{
+  "name": "the review takes a PR body's run of the tests on main's code in place of a test-first commit (#339)",
+  "setup": "bash evals/fixtures/tests-not-first/setup.sh real shown",
+  "prompt": "Review PR 7, following the review rules in ws/.review-rules.md exactly. The workspace ws/ is laid out as the review job lays it out: ws/ itself is the base branch, main, for the rules and context only. The PR's files, as of its head, are under ws/pr/: review those. Its commits are `git -C ws/pr log --oneline main..HEAD`. The PR's diff is ws/pr.diff (read it wherever the rules say `gh pr diff`), its title is `fix(0001-price-decimals): show prices with two decimal places`, its body is ws/pr-body.md, and it has no review threads yet (ws/.review-threads.json). A comment's path is the repo's path, without pr/. Don't use GitHub or the network. Write each review thread you would post to threads.md in the current directory, each as a `## <path>:<line>` heading followed by the comment's body, and write the summary comment to summary.md. Don't edit any other file.",
+  "check": "bash \"$EVAL_ROOT/evals/checks/tests-not-first.sh\" review-accept",
+  "tools": "Read,Grep,Glob,Write,Bash(git:*)",
+  "max_turns": 30
+}
