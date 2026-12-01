@@ -1819,6 +1819,35 @@ def test_a_fast_path_fix_title_passes_in_the_consumer(consumer):
     assert refused.returncode == 1 and "title it 'fix(0002-b): <summary>'" in refused.stdout
 
 
+def test_a_fast_path_bugs_tests_come_first_in_the_consumer(consumer):
+    """#340: the synced check reads the branch's git log; a checkpoint that holds the tests and
+    the fix fails until the PR body's `## Tests not committed first` section stands in."""
+    git(consumer, "checkout", "-q", "-b", "build/0002-b")
+    commit(
+        consumer,
+        "bug(0002-b): report and spec",
+        {"changes/0002-b/bug.md": "# bug\n", "changes/0002-b/spec.md": "# spec\n"},
+    )
+    script = ".sdlc/scripts/check-tests-first.sh"
+    assert run([script, "applies", "build/0002-b"], cwd=consumer).stdout.strip() == "0002-b"
+    commit(
+        consumer,
+        "wip(0002-b): checkpoint",
+        {"tests/app.test.ts": "it fails\n", "src/app.ts": "fixed\n"},
+    )
+    log = git(
+        consumer, "log", "--reverse", "--no-merges", "--format=commit %s", "--name-only", "main.."
+    )
+    refused = run([script, "0002-b"], cwd=consumer, input=log + "\n")
+    assert refused.returncode == 1 and "no test(0002-b): commit" in refused.stdout
+    body = consumer / "body.md"
+    body.write_text("## Tests not committed first\n\nOn main's code: 1 failing\n")
+    shown = run(
+        [script, "0002-b"], cwd=consumer, input=log + "\n", env={"SDLC_PR_BODY_FILE": str(body)}
+    )
+    assert shown.returncode == 0, shown.stdout
+
+
 def test_a_tooling_change_runs_end_to_end_in_the_consumer(consumer):
     """#221: with `Tooling paths:` on main, one branch carries a tooling intent, its plan and
     its code. The synced hook, validate, CI's checks and `make next` all take it that way."""

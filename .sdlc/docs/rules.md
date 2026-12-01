@@ -20,7 +20,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `review.bugs` | Report bugs; text parsers fail safe | nothing |
 | `review.security` | Apply the security policy; watch for secrets, unvalidated input, unexplained dependencies | nothing |
 | `review.chain` | The change folder has its artifacts; flag code without a requirement and requirements without code or test | `check: .sdlc/scripts/check-pr-title.sh`, `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |
-| `review.bug-fast-path` | A fast-path fix PR needs no plan; failing tests come first, or a `## Tests not committed first` section shows them failing on main; too big or `Bug path: full` is Important | `check: .sdlc/scripts/check-plan-first.sh`, `check: .sdlc/scripts/check-pr-title.sh`, `eval: review-accepts-tests-shown-failing-on-main`, `eval: review-flags-tests-not-committed-first` |
+| `review.bug-fast-path` | A fast-path fix PR needs no plan; failing tests come first, or a `## Tests not committed first` section shows them failing on main; too big or `Bug path: full` is Important | `check: .sdlc/scripts/check-plan-first.sh`, `check: .sdlc/scripts/check-pr-title.sh`, `check: .sdlc/scripts/check-tests-first.sh`, `eval: review-accepts-tests-shown-failing-on-main`, `eval: review-flags-tests-not-committed-first` |
 | `review.tooling-path` | A tooling PR (`Kind: tooling`) is checked against its plan's Verification rows; a product-behaviour change on it is Important | `check: .sdlc/scripts/check-plan-first.sh`, `check: .sdlc/scripts/check-pr-title.sh` |
 | `review.maintenance-exemption` | Unscoped fix/ci/chore PRs skip the chain unless they change product behaviour | nothing |
 | `review.artifact-stage` | Artifact PRs are checked only against their stage | nothing |
@@ -116,12 +116,12 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `build.commit-each-step` | Commit and push after each plan step, with the build's commit types | nothing |
 | `build.merge-never-rebase` | Merge, never rebase, on the build branch | `hook: .sdlc/hooks/production-gate.sh` |
 | `build.failing-test-locked` | A bug's failing test is committed first and its files lock | `hook: .sdlc/hooks/protect-paths.sh`, `check: .sdlc/scripts/tests-locked.sh` |
-| `build.tests-not-first` | Tests not committed first: no history rewrite; run them on main's code and put each command and failure in the PR's `## Tests not committed first` | nothing |
+| `build.tests-not-first` | Tests not committed first: no history rewrite; run them on main's code and put each command and failure in the PR's `## Tests not committed first` | `check: .sdlc/scripts/check-tests-first.sh` |
 | `build.flaky-tests` | Fix flaky tests at the cause; never skip or retry past them without the engineer | nothing |
 | `build.coverage` | Coverage runs before every merge: `make local-check` runs it, or the PR's CI where the `Local check:` line leaves it out; a large build adds it | `test: tests/scripts/test_local_check.py::test_a_line_runs_only_what_it_names_and_leaves_coverage_to_ci` |
 | `build.never-lower-threshold` | Never lower a coverage threshold or add an exclusion to get green | nothing |
 | `build.one-unit` | Stay inside the current unit of work | nothing |
-| `build.checkpoint` | A heavy session checkpoints finished, tested work with notes; a bug's failing tests get their own commit before any checkpoint holds the fix | nothing |
+| `build.checkpoint` | A heavy session checkpoints finished, tested work with notes; a bug's failing tests get their own commit before any checkpoint holds the fix | `check: .sdlc/scripts/check-tests-first.sh` |
 | `build.plan-approved` | Build only from a plan merged on main | `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |
 | `build.sizing` | Size a build by work and certainty, not by file count | nothing |
 | `build.no-hidden-decisions` | Decisions go in Questions before approval, never in notes or folded into approve | nothing |
