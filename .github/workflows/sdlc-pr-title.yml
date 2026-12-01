@@ -47,3 +47,24 @@ jobs:
           git show "$BASE_SHA:CLAUDE.md" > "$RUNNER_TEMP/base-claude.md" 2>/dev/null || : > "$RUNNER_TEMP/base-claude.md"
           SDLC_CLAUDE_MD="$RUNNER_TEMP/base-claude.md" \
             .sdlc/scripts/check-plan-first.sh "$HEAD_REF" < "$RUNNER_TEMP/files.txt"
+      # A bug's failing tests come first (#339, #340): on a fast-path bug PR, a test(<slug>)
+      # commit before the first one that changes code, or the PR body's `## Tests not committed
+      # first` section. The checkout has no branch history, so the commits come from the API,
+      # and only when the PR is such a bug. Merges are left out: they bring main's code in.
+      - name: A bug's failing tests come first
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -o pipefail
+          slug="$(.sdlc/scripts/check-tests-first.sh applies "$HEAD_REF")" \
+            || { echo "ok: not a bug on the fast path"; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" --paginate \
+            --jq '.[] | select(.parents | length == 1) | .sha + " " + (.commit.message | split("\n")[0])' \
+            | while read -r sha subject; do
+                printf 'commit %s\n' "$subject"
+                gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.files[].filename'
+              done > "$RUNNER_TEMP/commits.txt"
+          SDLC_PR_BODY_FILE="$RUNNER_TEMP/body.md" \
+            .sdlc/scripts/check-tests-first.sh "$slug" < "$RUNNER_TEMP/commits.txt"
