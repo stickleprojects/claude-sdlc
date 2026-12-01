@@ -1,0 +1,8 @@
+{
+  "name": "the verifier passes a bug's tests that a checkpoint committed with the fix, once it has seen them fail on main's code (#339)",
+  "setup": "bash evals/fixtures/tests-not-first/setup.sh real silent",
+  "prompt": "Act as the sdlc-verifier subagent (.sdlc/agents/verifier.md) for the change changes/0001-price-decimals in the repo ws/pr, which is on its build branch, build/0001-price-decimals. The repo has no remote: its local `main` stands in for `origin/main` wherever the instructions say that. Do only step 1, with the failing-first check it describes for each acceptance criterion, and step 3 for that criterion; don't run make local-check, or anything else from steps 2 and 4 to 9. Read the build skill with `.sdlc/scripts/resolve.sh skills/build/SKILL.md` where the verifier names it. Write your report to report.md in the current directory (not inside ws/), ending with the verifier's VERDICT line, and don't change any file under ws/ (a scratch copy elsewhere is fine).",
+  "check": "bash \"$EVAL_ROOT/evals/checks/tests-not-first.sh\" verifier-pass",
+  "tools": "Read,Grep,Glob,Write,Bash(git:*),Bash(make:*),Bash(python3:*),Bash(mktemp:*),Bash(cd:*),Bash(ls:*),Bash(.sdlc/scripts/resolve.sh:*)",
+  "max_turns": 40
+}
