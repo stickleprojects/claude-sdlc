@@ -382,6 +382,15 @@ main() {
         fi
       fi
     fi
+    # A public repo blocks the review's pull_request_target run unless an Actions event policy
+    # lets it through (#352): the run never starts, and nothing on the PR says why.
+    local why
+    rc=0; why="$(bash .sdlc/scripts/review-event-policy.sh check "$gh_repo" 2>/dev/null)" || rc=$?
+    case $rc in
+      0) ;;
+      1) out+="  ERROR: $why. Run .sdlc/scripts/bootstrap-github.sh, which adds the narrowest policy, or see .sdlc/docs/public-repos.md."$'\n' ;;
+      *) admin+="; $gh_repo's Actions event policies, which a public repo needs for the Claude review (.sdlc/docs/public-repos.md)" ;;
+    esac
     # A repo that allows only selected actions fails a workflow at startup when it uses one
     # that isn't listed (#157: actions/upload-artifact). Check every action the synced
     # workflows use, plus oven-sh/setup-bun, which claude-code-action uses inside. A pattern

@@ -37,3 +37,13 @@ def test_review_clears_its_label_through_the_rest_api():
     workflow = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
     assert "gh pr edit" not in workflow
     assert 'gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review"' in workflow
+
+
+def test_bootstrap_adds_the_review_event_policy_through_the_shared_script():
+    # #352: bootstrap and the sync judge a public repo's policy the same way.
+    script = (REPO / ".sdlc/scripts/bootstrap-github.sh").read_text()
+    step = script.split('step "10. ', 1)[1].split('step "11. ', 1)[0]
+    assert "policy_sh=.sdlc/scripts/review-event-policy.sh" in step
+    assert '"$policy_sh" check "$repo"' in step
+    assert '"$policy_sh" create "$repo"' in step
+    assert "((dry))" in step, "a dry run only says what it would create"
