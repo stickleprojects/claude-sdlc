@@ -394,5 +394,6 @@ def run_check_job(repo, env, tmp_path):
     chosen = [n for n, s in steps.items() if s.get("if") == want]
     assert chosen == [CHECK_STEPS[mode]], (mode, chosen)
     step = steps[chosen[0]]
-    result = run(["bash", "-e", "-c", step["run"]], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
+    clean = {**CLEAN_MAKE, **CLEAN_SETTINGS}
+    result = run(["bash", "-e", "-c", step["run"]], cwd=repo, env={**clean, **env})
     return mode, which, result

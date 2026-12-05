@@ -31,7 +31,7 @@ def repo(tmp_path):
 
 def target(repo, value=None):
     env = {} if value is None else {"SDLC_PR_CHECK_TARGET": value}
-    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
+    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN, **env})
 
 
 @pytest.mark.parametrize(
@@ -81,10 +81,12 @@ def step(path, job, name):
 # An outer `make check FULL=1` (the release, CI on main) hands FULL=1 to every make below it
 # through MAKEFLAGS, where it beats the environment (#165), so the step's make starts with none.
 CLEAN_MAKE = {"MAKEFLAGS": "", "MAKELEVEL": "", "FULL": ""}
+# And the repo variables CI hands to the test run (#343).
+CLEAN = {**CLEAN_MAKE, **CLEAN_SETTINGS}
 
 
 def run_step(repo, step_, env):
-    return run(["bash", "-e", "-c", step_["run"]], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
+    return run(["bash", "-e", "-c", step_["run"]], cwd=repo, env={**CLEAN, **env})
 
 
 @pytest.mark.parametrize(
@@ -172,7 +174,7 @@ def merge_pr(repo, files, base_moves=None):
 
 
 def pr_target(repo, **env):
-    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
+    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN, **env})
 
 
 @pytest.mark.parametrize(
