@@ -369,6 +369,10 @@ CHECK_STEPS = {
 }
 # The steps' make mustn't inherit an outer `make check FULL=1` (CLAUDE.md, Known mistakes).
 CLEAN_MAKE = {"MAKEFLAGS": "", "MAKELEVEL": "", "FULL": ""}
+# The repo variables pr-check-target.sh reads. CI passes this repo's own values into the
+# `make check` step (SDLC_PR_DOCS_SKIP=off here), and a test inherits them unless it blanks
+# them (#343, the same leak as #313).
+CLEAN_SETTINGS = {"SDLC_PR_CHECK_TARGET": "", "SDLC_PR_DOCS_SKIP": "", "SDLC_PR_DOCS_TARGET": ""}
 
 
 def run_check_job(repo, env, tmp_path):
@@ -382,7 +386,7 @@ def run_check_job(repo, env, tmp_path):
     which = run(
         ["bash", "-e", "-c", steps["Which check this run makes"]["run"]],
         cwd=repo,
-        env={**CLEAN_MAKE, "GITHUB_OUTPUT": str(out), **env},
+        env={**CLEAN_MAKE, **CLEAN_SETTINGS, "GITHUB_OUTPUT": str(out), **env},
     )
     assert which.returncode == 0, which.stderr
     mode = dict(line.split("=", 1) for line in out.read_text().split()).get("mode")
@@ -390,5 +394,5 @@ def run_check_job(repo, env, tmp_path):
     chosen = [n for n, s in steps.items() if s.get("if") == want]
     assert chosen == [CHECK_STEPS[mode]], (mode, chosen)
     step = steps[chosen[0]]
-    result = run(["bash", "-e", "-c", step["run"]], cwd=repo, env={**CLEAN_MAKE, **env})
+    result = run(["bash", "-e", "-c", step["run"]], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
     return mode, which, result

@@ -1917,10 +1917,11 @@ def test_the_pr_check_target_reaches_the_consumer(consumer):
     """#244: the script syncs executable and reads the consumer's own Makefile."""
     script = ".sdlc/scripts/pr-check-target.sh"
     assert git(consumer, "ls-files", "-s", script).startswith("100755")
-    assert run([script], cwd=consumer).stdout == "check\n"
-    lint = run([script], cwd=consumer, env={"SDLC_PR_CHECK_TARGET": "lint"})
+    blank = {"SDLC_PR_CHECK_TARGET": "", "SDLC_PR_DOCS_SKIP": "", "SDLC_PR_DOCS_TARGET": ""}
+    assert run([script], cwd=consumer, env=blank).stdout == "check\n"
+    lint = run([script], cwd=consumer, env={**blank, "SDLC_PR_CHECK_TARGET": "lint"})
     assert lint.returncode == 0 and lint.stdout == "lint\n"
-    missing = run([script], cwd=consumer, env={"SDLC_PR_CHECK_TARGET": "check-pr"})
+    missing = run([script], cwd=consumer, env={**blank, "SDLC_PR_CHECK_TARGET": "check-pr"})
     assert missing.returncode == 1 and "has no 'check-pr' target" in missing.stderr
 
 
@@ -1929,6 +1930,8 @@ def test_a_docs_only_pr_runs_validate_in_the_consumer(consumer):
     consumer's `make validate`; a PR with code in it keeps `make check`."""
     script = ".sdlc/scripts/pr-check-target.sh"
     clean = {"MAKEFLAGS": "", "MAKELEVEL": "", "FULL": ""}
+    # CI hands this repo's own settings to the test run (SDLC_PR_DOCS_SKIP=off here): blank them.
+    clean |= {"SDLC_PR_CHECK_TARGET": "", "SDLC_PR_DOCS_SKIP": "", "SDLC_PR_DOCS_TARGET": ""}
 
     def pr_merge(branch, files):
         git(consumer, "switch", "-q", "-c", branch, "main")

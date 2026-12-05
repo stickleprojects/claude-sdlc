@@ -8,7 +8,7 @@ import pytest
 from conftest import REPO, run
 from test_check_after_review import AFTER, CI, load
 
-from .helpers import CHECK_STEPS, run_check_job
+from .helpers import CHECK_STEPS, CLEAN_SETTINGS, run_check_job
 
 SCRIPT = REPO / ".sdlc/scripts/pr-check-target.sh"
 MAKEFILE = """\
@@ -31,7 +31,7 @@ def repo(tmp_path):
 
 def target(repo, value=None):
     env = {} if value is None else {"SDLC_PR_CHECK_TARGET": value}
-    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **env})
+    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,7 @@ CLEAN_MAKE = {"MAKEFLAGS": "", "MAKELEVEL": "", "FULL": ""}
 
 
 def run_step(repo, step_, env):
-    return run(["bash", "-e", "-c", step_["run"]], cwd=repo, env={**CLEAN_MAKE, **env})
+    return run(["bash", "-e", "-c", step_["run"]], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
 
 
 @pytest.mark.parametrize(
@@ -172,7 +172,7 @@ def merge_pr(repo, files, base_moves=None):
 
 
 def pr_target(repo, **env):
-    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **env})
+    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **CLEAN_SETTINGS, **env})
 
 
 @pytest.mark.parametrize(
