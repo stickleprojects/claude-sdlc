@@ -202,13 +202,14 @@ The script checks and fixes each item below. Every one of them broke the first t
 | 7 | Merged branches deleted | `delete_branch_on_merge` | Old PR branches pile up |
 | 8 | The agent's GitHub App, if you made one | Claude can work under its own identity ([.sdlc/docs/agent-identity.md](.sdlc/docs/agent-identity.md)) | — |
 | 9 | Baseline `.gitignore` lines | A stray `git add -A` once committed ~82,000 dependency and build files | `make validate` fails the branch |
+| 10 | A public repo's Actions event policy for the review | GitHub blocks `pull_request_target` on public repos unless a policy allows it. The script adds the narrowest one: only `sdlc-claude-review.yml`, only that event ([.sdlc/docs/public-repos.md](.sdlc/docs/public-repos.md)). Private repos need nothing | The review never starts (`startup_failure`, no job, no log), so `claude-review` never settles and nothing merges |
 
 It **can't** do these two; they need you:
 
 | # | Step | How |
 |---|---|---|
-| 10 | Install the **Claude GitHub app** | https://github.com/apps/claude → *Configure* → *Only select repositories* → add the repo. Without it the review fails with *"Claude Code is not installed on this repository"*. `/install-github-app` does the same, but skip its API-key step and don't merge the workflow PR it opens. |
-| 11 | **Trust the workspace** in Claude Code | Run `claude` in the repo once and accept the prompt. Until then, the allow rules in `.claude/settings.json` are ignored. |
+| 11 | Install the **Claude GitHub app** | https://github.com/apps/claude → *Configure* → *Only select repositories* → add the repo. Without it the review fails with *"Claude Code is not installed on this repository"*. `/install-github-app` does the same, but skip its API-key step and don't merge the workflow PR it opens. |
+| 12 | **Trust the workspace** in Claude Code | Run `claude` in the repo once and accept the prompt. Until then, the allow rules in `.claude/settings.json` are ignored. |
 
 If the script changed any files (items 1, 3 and 9), commit them in a PR.
 

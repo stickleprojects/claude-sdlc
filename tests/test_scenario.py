@@ -582,6 +582,17 @@ case "$1 $2" in
     printf '%s\\n' $FAKE_GH_DEPENDABOT_SECRETS ;;
   "api repos/o/r/actions/permissions/fork-pr-contributor-approval")
     [[ -n "${FAKE_GH_FORK_POLICY:-}" ]] || exit 1; echo "$FAKE_GH_FORK_POLICY" ;;
+  # The review's event policy (#352): allowed (the default), none, or unreadable.
+  "api repos/o/r/actions/policies")
+    case "${FAKE_GH_EVENT_POLICY-allowed}" in
+      unreadable) exit 1 ;;
+      none) echo '{"policies": []}' ;;
+      *) echo '{"policies": [{"id": 1}]}' ;;
+    esac ;;
+  "api repos/o/r/actions/policies/1")
+    echo '{"id": 1, "enforcement": "active", "rules": [{"type": "restrict_action_events",
+      "parameters": {"allowed_events": ["pull_request_target"]}}], "conditions": {"workflow_path":
+      {"include": [".github/workflows/sdlc-claude-review.yml"], "exclude": []}}}' ;;
   *) exit 1 ;;
 esac
 """
@@ -652,6 +663,35 @@ def test_sync_is_quiet_when_everything_is_set(consumer, framework_snapshot, tmp_
         variables="SDLC_AGENT_APP_ID SDLC_AGENT_APP_SLUG",
     ).stdout
     assert "secrets and variables" not in out
+
+
+@pytest.mark.parametrize(
+    "policy, private, expect",
+    [
+        ("none", "false", "ERROR: o/r is public and no active Actions event policy covers"),
+        ("unreadable", "false", "not checked (needs admin): o/r's Actions event policies"),
+        ("none", "true", None),  # a private repo needs none
+        ("allowed", "false", None),
+    ],
+)
+def test_sync_reports_a_public_repo_the_review_cant_start_on(
+    consumer, framework_snapshot, tmp_path, policy, private, expect
+):
+    # #352: GitHub blocks the review's pull_request_target run on a public repo with no policy.
+    out = sync_with_gh(
+        consumer,
+        framework_snapshot,
+        tmp_path,
+        secrets="CLAUDE_CODE_OAUTH_TOKEN SDLC_AGENT_APP_KEY",
+        variables="SDLC_AGENT_APP_ID SDLC_AGENT_APP_SLUG",
+        FAKE_GH_EVENT_POLICY=policy,
+        FAKE_GH_PRIVATE=private,
+    ).stdout
+    if expect:
+        assert expect in out
+        assert ".sdlc/docs/public-repos.md" in out
+    else:
+        assert "secrets and variables" not in out
 
 
 def test_sync_says_when_it_cant_read_secrets(consumer, framework_snapshot, tmp_path):

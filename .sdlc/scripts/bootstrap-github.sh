@@ -34,9 +34,12 @@
 #                         the workflows use. With an agent identity, use --mode team.
 #   9. .gitignore         adds any line of .sdlc/templates/gitignore that's missing; a stray `git add -A`
 #                         once committed ~82,000 node_modules and build files
+#  10. review event       a public repo gets the Actions event policy that lets the Claude review run
+#                         on pull_request_target; without it GitHub blocks the run before it starts
+#                         and nothing says why (#352, .sdlc/scripts/review-event-policy.sh)
 # Steps it can only check or print (they need a browser or a human):
-#  10. Claude GitHub app  https://github.com/apps/claude, needed by claude-code-action
-#  11. workspace trust    run `claude` here once; until then .claude/settings.json allow rules are ignored
+#  11. Claude GitHub app  https://github.com/apps/claude, needed by claude-code-action
+#  12. workspace trust    run `claude` here once; until then .claude/settings.json allow rules are ignored
 set -euo pipefail
 
 repo="" mode=solo auto_merge="" auto_merge_given=0 dry=0 skip_token=0 print_protection=0 gitignore_only=0 update_agent_key=0
@@ -50,7 +53,7 @@ while [[ $# -gt 0 ]]; do
     --print-protection) print_protection=1; shift ;;  # print the step 6 JSON and exit (tests)
     --gitignore-only) gitignore_only=1; shift ;;       # run only step 9, no GitHub calls
     --update-agent-key) update_agent_key=1; shift ;;   # step 8: re-store the App key secret (after rekey)
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -319,10 +322,26 @@ fi
 step "9. .gitignore baseline"
 merge_gitignore
 
-step "10. Claude GitHub app (manual)"
+step "10. Actions event policy for the Claude review (public repos)"
+policy_sh=.sdlc/scripts/review-event-policy.sh  # from the top level, like step 8
+rc=0; why="$(bash "$policy_sh" check "$repo")" || rc=$?
+case $rc in
+  0) ok "$why" ;;
+  1) if ((dry)); then
+       echo "    $why"
+       echo "    would create: $(bash "$policy_sh" body | jq -c .)"
+     elif out="$(bash "$policy_sh" create "$repo" 2>&1)"; then
+       ok "$out: only sdlc-claude-review.yml, only pull_request_target"
+     else
+       todo "$why. Couldn't add the policy ($(head -c 200 <<<"$out")): add it in Settings > Actions > Policies (.sdlc/docs/public-repos.md)"
+     fi ;;
+  *) todo "$why: check Settings > Actions > Policies by hand (.sdlc/docs/public-repos.md)" ;;
+esac
+
+step "11. Claude GitHub app (manual)"
 todo "install it on $repo: https://github.com/apps/claude → Configure → Only select repositories"
 
-step "11. Claude Code workspace trust (manual)"
+step "12. Claude Code workspace trust (manual)"
 todo "run 'claude' in this folder once and accept the trust prompt"
 
 echo
