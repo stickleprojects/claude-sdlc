@@ -202,6 +202,53 @@ def test_agent_cannot_merge_or_approve(command, blocked):
         assert "human decision" in result.stderr or ".sdlc/scripts/auto-merge.sh" in result.stderr
 
 
+APPROVAL = "Appro" + "ved:"  # split so this file's text never trips the gate
+REPLY = "gh api repos/o/r/pulls/21/comments/5/replies"
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        # #356: the agent quoted the token as an example, and the gate read it as an approval.
+        (f'{REPLY} -f body="or reply `{APPROVAL} <name>, <date>`"', True),
+        (f"{REPLY} -f body='{APPROVAL} Kieron, 2026-12-05'", True),
+        (f"gh api -X PATCH repos/o/r/pulls/comments/5 -f body='{APPROVAL} x'", True),
+        (f"gh api repos/o/r/pulls/21/comments -F body=@- <<EOF\nok\n{APPROVAL} x\nEOF", True),
+        (
+            f"gh api graphql -f query='mutation {{ addPullRequestReviewThreadReply(input: "
+            f'{{body: "{APPROVAL} x"}}) {{ comment {{ id }} }} }}\'',
+            True,
+        ),
+        (f'{REPLY} -f body="Kieron decides: approve it in this thread"', False),
+        # Not a review thread: the gate never reads these.
+        (f"gh api repos/o/r/issues/21/comments -f body='{APPROVAL} x'", False),
+        (f"gh pr comment 21 --body '{APPROVAL} x'", False),
+        # A read that filters on the token.
+        (
+            f"gh api repos/o/r/pulls/21/comments --jq '.[] | select(.body | test(\"{APPROVAL}\"))'",
+            False,
+        ),
+    ],
+)
+def test_agent_cannot_write_an_approval_into_a_review_thread(command, blocked):
+    result = hook("production-gate.sh", {"tool_input": {"command": command}})
+    assert result.returncode == (2 if blocked else 0), result.stderr
+    if blocked:
+        assert "descopes-decided.sh" in result.stderr and "#356" in result.stderr
+
+
+@pytest.mark.parametrize("flag", ["-F body=@{f}", "--field body=@{f}", "--input {f}"])
+def test_an_approval_in_a_body_file_is_caught_too(tmp_path, flag):
+    (tmp_path / "reply.md").write_text(f"Done.\n{APPROVAL} Kieron, 2026-12-05\n")
+    (tmp_path / "plain.md").write_text("Done.\n")
+    for name, blocked in (("reply.md", True), ("plain.md", False)):
+        command = f"{REPLY} {flag.format(f=name)}"
+        result = hook(
+            "production-gate.sh", {"tool_input": {"command": command}, "cwd": str(tmp_path)}
+        )
+        assert result.returncode == (2 if blocked else 0), (name, result.stderr)
+
+
 def test_protect_paths_locks_a_bug_fixes_tests_after_its_failing_test(tmp_path):
     # The hook asks .sdlc/scripts/tests-locked.sh, so nobody has to set SDLC_LOCK_TESTS=1.
     import shutil

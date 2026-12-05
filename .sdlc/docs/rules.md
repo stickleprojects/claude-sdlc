@@ -223,7 +223,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `findings.fix-whole-requirement` | Fix the whole requirement and the plan text that depends on it | nothing |
 | `findings.pr-body-true` | Before pushing, nothing is stale: artifacts, traced requirements, the PR body | `eval: review-fix-updates-a-stale-pr-body` |
 | `findings.reply-then-resolve` | Reply on every thread before resolving it; never resolve one silently | nothing |
-| `findings.descope-person-decides` | Only a person's reply decides a descope thread; never approve one for them | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh` |
+| `findings.descope-person-decides` | Only a person's reply decides a descope thread; the person posts the approval line themselves, and the agent never writes it in a thread (#356) | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh`, `hook: .sdlc/hooks/production-gate.sh` |
 | `findings.request-review` | Ask for a review with request-review.sh, never by adding the label | nothing |
 | `findings.requirements-traced` | Before pushing, every changed requirement traces to a criterion, design text and a test | nothing |
 | `findings.graphql-fallback` | If resolving fails, leave the thread and tell the person which to resolve by hand | nothing |

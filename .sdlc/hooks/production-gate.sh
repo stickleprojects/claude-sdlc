@@ -3,7 +3,8 @@
 # Exit 2 blocks the command and shows stderr to Claude, including the route to approval.
 set -euo pipefail
 
-cmd="$(jq -r '.tool_input.command // empty')"
+input="$(cat)"
+cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
 
 # The production deploy is `make deploy-prod`. Block a command that runs make with that
 # target, not one that only mentions it (#78). Text is ignored only where it's safe to call it
@@ -176,6 +177,41 @@ if grep -Eq '(^|[[:space:]])gh[[:space:]]+api([[:space:]]|$)' <<<"$cmd" && grep 
   cat >&2 <<'EOF'
 Blocked: turn on auto-merge with .sdlc/scripts/auto-merge.sh <PR>, which checks first that a person's
 approval is still required. Enabling it directly could merge a PR nobody approves.
+EOF
+  exit 2
+fi
+
+# A person approves a descope, a session decision or a CI change by replying in its PR review
+# thread with a line saying Approved: (.sdlc/scripts/descopes-decided.sh), and the check counts the
+# token anywhere in the reply. In solo mode the agent posts as the person, so an agent's reply
+# that so much as quotes it reads as the person's approval (#356). Block any command that posts
+# or edits a review-thread comment holding it, in the command itself (a heredoc too) or in a
+# body file it sends. Like the merge rules below, this stops honest mistakes, not a determined
+# bypass (a script, an encoded body). Only the agent App's own identity separates the two.
+review_thread='pulls/([0-9]+/)?comments|addPullRequestReview(Thread|ThreadReply|Comment)|updatePullRequestReviewComment'
+# Only a write: a body field, an input file or a GraphQL mutation. A read that filters on the
+# token (--jq) is fine.
+writes='(-f|-F|--field|--raw-field)[[:space:]]+body=|--input([=[:space:]]|$)|mutation'
+holds_approval() {
+  local f
+  grep -qF 'Approved:' <<<"$cmd" && return 0
+  # Body files: --body-file f, --input f, -F/--field name=@f. Relative to the session's folder.
+  while IFS= read -r f; do
+    f="${f#*=@}"; f="${f#--body-file}"; f="${f#--input}"; f="${f#=}"
+    f="${f#"${f%%[![:space:]]*}"}"; f="${f//[\"\']/}"
+    [[ -n "$f" && "$f" != - ]] || continue
+    [[ "$f" == /* ]] || f="$(jq -r '.cwd // "."' <<<"$input")/$f"
+    [[ -f "$f" ]] && grep -qF 'Approved:' "$f" && return 0
+  done < <(grep -oE '(--body-file|--input)[=[:space:]]+[^[:space:]]+|(-F|--field)[[:space:]]+[A-Za-z_]+=@[^[:space:]]+' <<<"$cmd")
+  return 1
+}
+if grep -Eq '(^|[[:space:]])gh[[:space:]]+api([[:space:]]|$)' <<<"$cmd" \
+  && grep -Eq "$review_thread" <<<"$cmd" && grep -Eq "$writes" <<<"$cmd" && holds_approval; then
+  cat >&2 <<'EOF'
+Blocked: this posts "Approved:" to a PR review thread, where .sdlc/scripts/descopes-decided.sh
+reads it as a person's approval, whoever quoted it (#356). Only the person writes that line.
+Route: say it without the token, e.g. "Kieron decides: approve it in this thread, or send it
+back", and let them reply themselves.
 EOF
   exit 2
 fi

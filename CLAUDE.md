@@ -64,6 +64,7 @@ The framework itself. Its changes are tracked as GitHub issues (label `pipeline`
 - No code before the plan (`.sdlc/hooks/plan-gate.sh`): on a branch or worktree named after a change, code edits wait until `changes/<slug>/plan.md` is committed (a bug with `bug.md` and `spec.md` committed on `build/<slug>` is the exception, #148). On `main`, only `changes/`, `docs/` and top-level `*.md` can be edited: start a branch first. `SDLC_PLAN_GATE=0` turns it off. CI holds the same rule (`.sdlc/scripts/check-plan-first.sh` in the `pr-title` job), since shell writes don't go through the hook.
 - `make deploy-prod`, `git push` to main and force pushes are blocked. Push a branch and open a PR.
 - Merging and approving PRs (`gh pr merge`, `gh pr review --approve`, the merge and review APIs) are blocked: a human merges. When a PR is ready, say so and stop.
+- Writing `Approved:` into a PR review thread (`gh api` to `pulls/…/comments`, a review-thread mutation, or a body file they send) is blocked, even quoted as an example: `descopes-decided.sh` reads it anywhere in a reply as the person's approval, and in solo mode Claude posts as them (#356). Say "approve it in this thread" instead.
 - Edited files are auto-formatted after each edit through `make fmt FILES=...`.
 
 ## Conventions
