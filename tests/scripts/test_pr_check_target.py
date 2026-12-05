@@ -127,5 +127,167 @@ def test_check_after_review_runs_the_target(repo):
 )
 def test_the_variable_reaches_the_script_through_env_only(path, job, name):
     s = step(path, job, name)
-    assert s["env"]["SDLC_PR_CHECK_TARGET"] == "${{ vars.SDLC_PR_CHECK_TARGET }}"
+    for var in ("SDLC_PR_CHECK_TARGET", "SDLC_PR_DOCS_SKIP", "SDLC_PR_DOCS_TARGET"):
+        assert s["env"][var] == "${{ vars." + var + " }}", var
     assert "${{" not in s["run"], "no expression in the script: it could inject shell"
+
+
+# --- a docs-only PR runs the docs target (#343) ---------------------------------------------
+
+DOCS_MAKEFILE = MAKEFILE.replace(
+    ".PHONY: check check-pr", ".PHONY: check check-pr validate check-docs"
+) + ('validate:\n\t@echo "ran validate"\ncheck-docs:\n\t@echo "ran check-docs"\n')
+
+
+@pytest.fixture
+def pr_repo(tmp_path):
+    """A repo on main with code and docs, both scripts where the sync puts them."""
+    from conftest import commit, init_repo
+
+    r = init_repo(tmp_path / "r")
+    (r / ".sdlc/scripts").mkdir(parents=True)
+    for name in ("pr-check-target.sh", "main-docs-only.sh"):
+        shutil.copy2(REPO / ".sdlc/scripts" / name, r / ".sdlc/scripts" / name)
+    commit(
+        r,
+        "chore: start",
+        {"Makefile": DOCS_MAKEFILE, "src/app.py": "x = 1\n", "readme.md": "# r\n"},
+    )
+    return r
+
+
+def merge_pr(repo, files, base_moves=None):
+    """Check out what GitHub tests for a PR bringing `files`: refs/pull/N/merge, a merge commit
+    whose first parent is the base and whose second is the PR's head. `base_moves` lands on main
+    after the PR branched, as another PR's merge would."""
+    from conftest import commit, git
+
+    git(repo, "switch", "-q", "-c", "pr")
+    commit(repo, "the PR", files)
+    git(repo, "switch", "-q", "main")
+    if base_moves:
+        commit(repo, "another PR, merged first", base_moves)
+    git(repo, "switch", "-q", "--detach", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge pr into main", "pr")
+
+
+def pr_target(repo, **env):
+    return run([".sdlc/scripts/pr-check-target.sh"], cwd=repo, env={**CLEAN_MAKE, **env})
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"changes/0007-x/plan.md": "# p\n"},
+        {"changes/0007-x/intent.md": "# i\n", "changes/0007-x/spec.md": "# s\n"},
+        {"docs/guide.md": "g\n", "readme.md": "# r, again\n"},
+    ],
+    ids=["plan only", "intent and spec", "docs and top-level md"],
+)
+def test_a_docs_only_pr_runs_validate(pr_repo, files):
+    merge_pr(pr_repo, files)
+    result = pr_target(pr_repo)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "validate\n"
+    assert "docs only:" in result.stderr and "runs make validate, not make check" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"src/app.py": "x = 2\n"},
+        {"changes/0007-x/plan.md": "# p\n", "src/app.py": "x = 2\n"},
+        {"docs/guide.md": "g\n", "src/notes.md": "nested md is code\n"},
+    ],
+    ids=["code", "plan with code", "nested md"],
+)
+def test_a_pr_with_anything_else_runs_the_normal_target(pr_repo, files):
+    merge_pr(pr_repo, files)
+    result = pr_target(pr_repo)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "check\n"
+    assert "is code: run everything: make check" in result.stderr
+
+
+def test_only_the_prs_own_changes_count_not_the_bases(pr_repo):
+    """main gained code after the PR branched: the PR is still docs only."""
+    merge_pr(pr_repo, {"changes/0007-x/spec.md": "# s\n"}, base_moves={"src/app.py": "x = 3\n"})
+    assert pr_target(pr_repo).stdout == "validate\n"
+
+
+def test_a_docs_only_pr_runs_the_projects_docs_target(pr_repo):
+    merge_pr(pr_repo, {"docs/guide.md": "g\n"})
+    result = pr_target(pr_repo, SDLC_PR_DOCS_TARGET="check-docs", SDLC_PR_CHECK_TARGET="check-pr")
+    assert result.returncode == 0 and result.stdout == "check-docs\n"
+    assert "runs make check-docs, not make check-pr" in result.stderr
+
+
+def test_a_code_pr_still_runs_the_pr_tier(pr_repo):
+    merge_pr(pr_repo, {"src/app.py": "x = 2\n"})
+    result = pr_target(pr_repo, SDLC_PR_DOCS_TARGET="check-docs", SDLC_PR_CHECK_TARGET="check-pr")
+    assert result.stdout == "check-pr\n"
+
+
+@pytest.mark.parametrize("value", [None, "", "on"])
+def test_the_skip_is_on_unless_set_off(pr_repo, value):
+    merge_pr(pr_repo, {"docs/guide.md": "g\n"})
+    env = {} if value is None else {"SDLC_PR_DOCS_SKIP": value}
+    assert pr_target(pr_repo, **env).stdout == "validate\n"
+
+
+def test_off_runs_the_normal_target_for_a_docs_only_pr(pr_repo):
+    merge_pr(pr_repo, {"docs/guide.md": "g\n"})
+    result = pr_target(pr_repo, SDLC_PR_DOCS_SKIP="off")
+    assert result.returncode == 0 and result.stdout == "check\n"
+    assert "SDLC_PR_DOCS_SKIP is off: make check" in result.stderr
+
+
+@pytest.mark.parametrize("value", ["yes", "OFF", "true", "0"])
+def test_a_skip_value_it_doesnt_know_fails_naming_the_variable(pr_repo, value):
+    """Unrecognised input never quietly reads as on or off."""
+    merge_pr(pr_repo, {"docs/guide.md": "g\n"})
+    result = pr_target(pr_repo, SDLC_PR_DOCS_SKIP=value)
+    assert result.returncode == 1 and result.stdout == ""
+    assert f"SDLC_PR_DOCS_SKIP is '{value}'; it takes on or off" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("docs-lint", "the Makefile has no 'docs-lint' target"),
+        ("$(id)", "isn't a make target name"),
+    ],
+)
+def test_a_bad_docs_target_fails_naming_the_variable(pr_repo, value, message):
+    merge_pr(pr_repo, {"docs/guide.md": "g\n"})
+    result = pr_target(pr_repo, SDLC_PR_DOCS_TARGET=value)
+    assert result.returncode == 1 and result.stdout == ""
+    assert f"SDLC_PR_DOCS_TARGET is '{value}'" in result.stderr and message in result.stderr
+    assert "to run 'validate'" in result.stderr
+
+
+def test_a_checkout_that_isnt_a_pr_merge_runs_the_normal_target(pr_repo):
+    """A local run, or anything else that isn't GitHub's merge commit, can't be judged."""
+    from conftest import commit
+
+    commit(pr_repo, "docs on a branch", {"docs/guide.md": "g\n"})
+    result = pr_target(pr_repo)
+    assert result.returncode == 0 and result.stdout == "check\n"
+    assert "isn't GitHub's merge of a PR" in result.stderr
+
+
+def test_ci_runs_validate_for_a_docs_only_pr(pr_repo, tmp_path):
+    merge_pr(pr_repo, {"changes/0007-x/plan.md": "# p\n"})
+    mode, _, result = run_check_job(pr_repo, {"EVENT": "pull_request"}, tmp_path)
+    assert mode == "pr"
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "ran validate\n"
+
+
+def test_check_after_review_runs_validate_for_a_docs_only_pr(pr_repo):
+    merge_pr(pr_repo, {"changes/0007-x/plan.md": "# p\n"})
+    s = step(AFTER, "make-check", "make check (or SDLC_PR_CHECK_TARGET)")
+    result = run_step(pr_repo, s, {})
+    assert result.returncode == 0 and result.stdout == "ran validate\n"
+    off = run_step(pr_repo, s, {"SDLC_PR_DOCS_SKIP": "off"})
+    assert off.returncode == 0 and off.stdout == "ran check FULL=\n"

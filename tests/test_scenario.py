@@ -1924,6 +1924,26 @@ def test_the_pr_check_target_reaches_the_consumer(consumer):
     assert missing.returncode == 1 and "has no 'check-pr' target" in missing.stderr
 
 
+def test_a_docs_only_pr_runs_validate_in_the_consumer(consumer):
+    """#343: on GitHub's merge of a PR that changes only a plan, the synced script picks the
+    consumer's `make validate`; a PR with code in it keeps `make check`."""
+    script = ".sdlc/scripts/pr-check-target.sh"
+    clean = {"MAKEFLAGS": "", "MAKELEVEL": "", "FULL": ""}
+
+    def pr_merge(branch, files):
+        git(consumer, "switch", "-q", "-c", branch, "main")
+        commit(consumer, f"the {branch} PR", files)
+        git(consumer, "switch", "-q", "--detach", "main")
+        git(consumer, "merge", "-q", "--no-ff", "-m", f"Merge {branch} into main", branch)
+        return run([script], cwd=consumer, env=clean)
+
+    docs = pr_merge("plan-only", {"changes/0009-docs/plan.md": "# Plan\n"})
+    assert docs.returncode == 0 and docs.stdout == "validate\n", docs.stderr
+    assert "docs only: 1 file(s)" in docs.stderr
+    code = pr_merge("with-code", {"changes/0009-docs/plan.md": "# Plan 2\n", "src/x.py": "x = 1\n"})
+    assert code.returncode == 0 and code.stdout == "check\n", code.stderr
+
+
 def test_the_local_check_reaches_the_consumer(consumer):
     """#253: the script syncs executable, `make local-check` comes from the synced sdlc.mk, and
     `make validate` holds the consumer's `Local check:` line."""
