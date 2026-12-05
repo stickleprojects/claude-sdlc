@@ -53,7 +53,8 @@ jobs:
       # SDLC_MAIN_DOCS_SKIP=on (#240), a push that changed only docs (main-docs-only.sh) runs
       # `make validate` instead. A PR runs the target SDLC_PR_CHECK_TARGET names (#244), `check`
       # by default, with no FULL, so the project's own default stands: this repo's `check` skips
-      # the tests on a docs-only PR (#140).
+      # the tests on a docs-only PR (#140). A PR that changes only docs runs SDLC_PR_DOCS_TARGET,
+      # `validate` by default, unless SDLC_PR_DOCS_SKIP is off (#343, pr-check-target.sh).
       # Each of the three runs in its own step, so a release gate or a scheduled job can tell
       # from the jobs API which one a run made: a step that didn't run is `skipped`. The step
       # names are a contract (.sdlc/docs/settings.md): don't rename them.
@@ -86,6 +87,8 @@ jobs:
         if: steps.which.outputs.mode == 'pr' && env.DEFERRED != 'true'
         env:
           SDLC_PR_CHECK_TARGET: ${{ vars.SDLC_PR_CHECK_TARGET }}
+          SDLC_PR_DOCS_SKIP: ${{ vars.SDLC_PR_DOCS_SKIP }}
+          SDLC_PR_DOCS_TARGET: ${{ vars.SDLC_PR_DOCS_TARGET }}
         run: |
           target="$(.sdlc/scripts/pr-check-target.sh)"
           make "$target"
