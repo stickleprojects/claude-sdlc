@@ -1,0 +1,48 @@
+# Says on the PR when GitHub blocked the Claude review before it started (#352).
+#
+# The review runs on pull_request_target (ADR 0001). On a public repo without an Actions event
+# policy for it (.sdlc/docs/public-repos.md), GitHub blocks that run: it ends in
+# `startup_failure`, with no job and no log, so nothing posts `claude-review` and the PR shows
+# only an old "Not reviewed yet" or nothing at all. This workflow runs on the review's own PR
+# events as a pull_request run, which GitHub doesn't block, and .sdlc/scripts/review-started.sh
+# sets `claude-review` to failure, with the reason and a link to the blocked run, when it finds
+# one. It never runs on a private repo, where GitHub doesn't block the event.
+#
+# A pull_request run is the PR's own copy of this file, with a token that can only read, except
+# for the statuses it posts. It runs nothing but the script and gh.
+name: Review started
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, labeled, synchronize]
+
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+
+jobs:
+  review-started:
+    name: did the Claude review start?
+    # The review's own conditions, less the ones it skips anyway (a push without auto-merge still
+    # makes a run, for its unreviewed-push job, and GitHub blocks that run too).
+    if: >-
+      github.event.repository.private == false &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'labeled' || github.event.label.name == 'review')
+    runs-on: ${{ vars.SDLC_RUNNER && !github.event.issue.pull_request && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && vars.SDLC_RUNNER || 'ubuntu-latest' }}
+    concurrency:
+      group: review-started-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Look for the review's run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .sdlc/scripts/review-started.sh "$PR" "$HEAD_SHA"
