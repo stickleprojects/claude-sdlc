@@ -222,6 +222,7 @@ If the script changed any files (items 1, 3 and 9), commit them in a PR.
 | When | One person, with Claude using their `gh` login. GitHub sees one user, and nobody can approve their own PR | Several people, or Claude under its own bot account, so author and approver are different users |
 | Human gate | **Your merge click.** Merging requires green checks, for admins too | A code owner's approval, then the merge |
 | Agent can't merge or approve | The production-gate hook blocks it | The hook, plus GitHub's own rules |
+| Who approved a descope or CI change | A reply in its thread saying `Approved: <name>, <date>`. Claude posts as you, so a reply's text can't prove you wrote it: the production-gate hook stops Claude writing that line into a review thread, but not a deliberate workaround (#356) | Only replies from people count, so nothing Claude's bot writes can approve |
 
 Switching modes later only means re-running `.sdlc/scripts/bootstrap-github.sh --mode team`.
 
