@@ -96,6 +96,12 @@ main() {
   local pr_check_settings=(
     "variable SDLC_PR_CHECK_TARGET"
   )
+  # Optional (#343): a docs-only PR runs SDLC_PR_DOCS_TARGET (`validate`); SDLC_PR_DOCS_SKIP=off
+  # turns that off. On by default, so not reported when unset.
+  local pr_docs_settings=(
+    "variable SDLC_PR_DOCS_SKIP"
+    "variable SDLC_PR_DOCS_TARGET"
+  )
   # Optional (#240): a docs-only push to main runs make validate, not make check FULL=1. Not
   # reported when unset.
   local main_docs_settings=(

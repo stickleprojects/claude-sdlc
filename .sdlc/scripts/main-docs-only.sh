@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Did a push to main change only docs? (#240) With the repo variable SDLC_MAIN_DOCS_SKIP=on,
-# sdlc-ci.yml then runs `make validate` on main instead of `make check FULL=1`.
+# sdlc-ci.yml then runs `make validate` on main instead of `make check FULL=1`. A PR asks the same
+# of its merge commit (#343, pr-check-target.sh), so PRs and main split docs from code alike.
 #
 # Usage: .sdlc/scripts/main-docs-only.sh <before> <after>    the push's two commits
 #   exit 0, printing why: every changed path is docs, so validate is enough
@@ -39,4 +40,4 @@ while IFS= read -r path; do
   esac
   full "$path is code: run everything"
 done <<<"$changed"
-echo "docs only: $n file(s) in docs/, changes/ or top-level *.md, so make validate is enough"
+echo "docs only: $n file(s) in docs/, changes/ or top-level *.md"

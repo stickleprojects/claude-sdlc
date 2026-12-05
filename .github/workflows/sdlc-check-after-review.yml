@@ -187,10 +187,13 @@ jobs:
         # Needs (#239, .sdlc/docs/stack-needs.md): make check.
         env:
           SDLC_STACK_NEEDS: full
-      # The PR's tier when the repo sets SDLC_PR_CHECK_TARGET (#244), otherwise `make check`.
+      # The PR's tier when the repo sets SDLC_PR_CHECK_TARGET (#244), otherwise `make check`; for
+      # a docs-only PR, SDLC_PR_DOCS_TARGET or `make validate` (#343, pr-check-target.sh).
       - name: make check (or SDLC_PR_CHECK_TARGET)
         env:
           SDLC_PR_CHECK_TARGET: ${{ vars.SDLC_PR_CHECK_TARGET }}
+          SDLC_PR_DOCS_SKIP: ${{ vars.SDLC_PR_DOCS_SKIP }}
+          SDLC_PR_DOCS_TARGET: ${{ vars.SDLC_PR_DOCS_TARGET }}
         run: |
           target="$(.sdlc/scripts/pr-check-target.sh)"
           make "$target"
