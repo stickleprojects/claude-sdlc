@@ -1,4 +1,5 @@
 import re
+import shutil
 
 import pytest
 
@@ -86,3 +87,58 @@ def test_the_global_install_check_catches(line):
 def test_workflows_that_run_claude_install_it_first():
     for name in ["sdlc-spec-from-intent", "sdlc-agent-evals", "release", "sdlc-claude-review"]:
         assert "install-claude.sh" in (REPO / f".github/workflows/{name}.yml").read_text(), name
+
+
+# --- The one copy of the pin: .sdlc/runner-requirements.txt (#232 part 2) ---------------------
+
+
+def requirements_pin():
+    text = (REPO / ".sdlc/runner-requirements.txt").read_text()
+    return re.search(r"^tool claude \S+ exact:(\S+)$", text, re.M)[1]
+
+
+def test_install_claude_installs_the_version_runner_requirements_pins(runner):
+    tmp_path, env = runner
+    env = {k: v for k, v in env.items() if k != "CLAUDE_CODE_VERSION"}
+    assert install_claude(env).returncode == 0
+    args = (tmp_path / "npm.log").read_text().split()
+    assert args[-1] == f"@anthropic-ai/claude-code@{requirements_pin()}"
+
+
+def test_version_prints_the_pin_and_installs_nothing(runner):
+    tmp_path, env = runner
+    env = {k: v for k, v in env.items() if k != "CLAUDE_CODE_VERSION"}
+    r = run(["bash", str(REPO / ".sdlc/scripts/install-claude.sh"), "--version"], env=env)
+    assert (r.returncode, r.stdout) == (0, f"{requirements_pin()}\n")
+    assert not (tmp_path / "npm.log").exists()
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        None,
+        "tool git - distro:git\n",
+        "tool claude 2.1.0 -\n",  # a minimum isn't a pin
+        "# tool claude 2.1.0 exact:2.1.0\n",
+        "tool claude 2.1.0 exact:latest\n",
+    ],
+    ids=["no file", "no claude line", "no exact pin", "commented out", "not a version"],
+)
+def test_install_claude_fails_loudly_without_a_pin(runner, tmp_path, requirements):
+    """A copy of the script beside a requirements file without a readable pin: no guess."""
+    _, env = runner
+    env = {k: v for k, v in env.items() if k != "CLAUDE_CODE_VERSION"}
+    scripts = tmp_path / "copy/.sdlc/scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(REPO / ".sdlc/scripts/install-claude.sh", scripts)
+    if requirements is not None:
+        (scripts.parent / "runner-requirements.txt").write_text(requirements)
+    r = run(["bash", str(scripts / "install-claude.sh")], env=env)
+    assert r.returncode == 1 and r.stdout == ""
+    assert "no 'tool claude <v> exact:<v>' line" in r.stderr
+    # The variable still works there.
+    r = run(
+        ["bash", str(scripts / "install-claude.sh"), "--version"],
+        env={**env, "CLAUDE_CODE_VERSION": "1.2.3"},
+    )
+    assert r.stdout == "1.2.3\n"

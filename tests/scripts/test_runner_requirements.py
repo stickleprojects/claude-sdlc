@@ -5,13 +5,14 @@ The coverage test reads the commands the workflows' `run:` steps call, follows e
 `.sdlc/scripts` or `.sdlc/hooks` file they name (and the ones those name), and needs each command
 that's a program on this machine to be listed, or to be in every Ubuntu image."""
 
+import os
 import re
 import shutil
 import subprocess
 
 import pytest
 
-from conftest import REPO
+from conftest import REPO, run
 from test_check_after_review import load
 
 from .helpers import synced
@@ -100,9 +101,11 @@ def test_each_exact_tool_has_one_hash_for_its_version_and_its_minimum_is_below_i
 
 
 def install_claude_pin():
-    return re.search(
-        r"CLAUDE_CODE_VERSION:-([\d.]+)", (REPO / ".sdlc/scripts/install-claude.sh").read_text()
-    )[1]
+    """The version install-claude.sh installs when CLAUDE_CODE_VERSION isn't set."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_VERSION"}
+    out = run(["bash", str(REPO / ".sdlc/scripts/install-claude.sh"), "--version"], env=env)
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
 
 
 def test_the_claude_code_version_it_names_is_the_one_install_claude_pins():
