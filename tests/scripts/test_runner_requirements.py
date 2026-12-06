@@ -99,12 +99,53 @@ def test_each_exact_tool_has_one_hash_for_its_version_and_its_minimum_is_below_i
     assert {h[1] for h in hashes} <= set(tools())
 
 
-def test_the_claude_code_version_it_names_is_the_one_install_claude_pins():
-    """The node minimum is Claude Code's engines at that version: a bump checks it again."""
-    pinned = re.search(
+def install_claude_pin():
+    return re.search(
         r"CLAUDE_CODE_VERSION:-([\d.]+)", (REPO / ".sdlc/scripts/install-claude.sh").read_text()
     )[1]
-    assert f"Claude Code {pinned} needs node" in FILE.read_text()
+
+
+def test_the_claude_code_version_it_names_is_the_one_install_claude_pins():
+    """The node minimum is Claude Code's engines at that version: a bump checks it again."""
+    assert f"Claude Code {install_claude_pin()} needs node" in FILE.read_text()
+
+
+def claude_pin_problems(recs, pinned):
+    """Where a baked Claude Code (`tool claude … exact:<v>`) and its sha256 line disagree with the
+    version install-claude.sh installs. A runner image's setup reads install-claude.sh's version
+    until one of the two is retired (aws-build-runner), so the two must name the same one."""
+    problems = []
+    for r in recs:
+        if r[0] == "tool" and r[1] == "claude":
+            kind, _, version = r[3].partition(":")
+            if kind == "exact" and version != pinned:
+                problems.append(f"tool claude is exact:{version}, install-claude.sh pins {pinned}")
+        if r[0] == "sha256" and r[1] == "claude" and f"-{pinned}." not in r[2]:
+            problems.append(f"sha256 claude names {r[2]}, not install-claude.sh's {pinned}")
+    return problems
+
+
+def test_a_baked_claude_code_is_the_version_install_claude_pins():
+    assert claude_pin_problems(records(), install_claude_pin()) == []
+
+
+@pytest.mark.parametrize(
+    ("lines", "found"),
+    [
+        (["tool claude 2.1.322 exact:2.1.322", "sha256 claude c-2.1.322.tgz ab"], []),
+        (
+            ["tool claude 2.1.322 exact:2.1.400", "sha256 claude c-2.1.322.tgz ab"],
+            ["exact:2.1.400"],
+        ),
+        (["tool claude 2.1.322 exact:2.1.322", "sha256 claude c-2.1.400.tgz ab"], ["c-2.1.400"]),
+        (["tool claude - -"], []),
+    ],
+)
+def test_the_claude_pin_check_catches_a_mismatch(lines, found):
+    """Not vacuous while the file has no claude line: the check is tried on lines that have one."""
+    problems = claude_pin_problems([line.split() for line in lines], "2.1.322")
+    assert len(problems) == len(found)
+    assert all(f in p for f, p in zip(found, problems, strict=True))
 
 
 def commands(text):
