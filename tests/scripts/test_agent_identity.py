@@ -325,3 +325,31 @@ def test_sdlc_runner_heavy_is_documented():
     settings = (REPO / ".sdlc/docs/settings.md").read_text()
     assert any(line.startswith("| `SDLC_RUNNER_HEAVY`") for line in settings.splitlines())
     assert "SDLC_RUNNER_HEAVY" in (REPO / ".sdlc/docs/self-hosted-runner.md").read_text()
+
+
+def test_sessions_in_two_repos_keep_their_own_gh_wrapper(agent_env, tmp_path):
+    # #358: one wrapper per user, pinned to one repo, gave every session on the machine the
+    # identity of the last one to start. Each repo now has its own.
+    tmp, env = agent_env
+    other = tmp / "config" / "sdlc" / "o_other"
+    other.mkdir(parents=True)
+    (other / "agent.env").write_text(
+        "SDLC_AGENT_APP_ID=456\nSDLC_AGENT_APP_SLUG=other-claude\nSDLC_AGENT_BOT_ID=7\n"
+    )
+    gh_r, _ = wrapper(tmp, env)
+    gh_other, _ = wrapper(tmp, {**env, "SDLC_AGENT_REPO": "o/other"})
+    assert gh_r != gh_other
+    assert "/o_r/bin/gh" in gh_r and "/o_other/bin/gh" in gh_other
+    assert "SDLC_AGENT_REPO='o/r'" in open(gh_r).read()
+    assert "SDLC_AGENT_REPO='o/other'" in open(gh_other).read()
+
+
+def test_the_wrapper_never_wraps_another_repos_wrapper(agent_env):
+    # A session started from one that already has a wrapper on PATH finds the real gh behind it.
+    tmp, env = agent_env
+    gh_r, _ = wrapper(tmp, env)
+    wrapped = {**env, "PATH": f"{gh_r.rsplit('/', 1)[0]}:{env['PATH']}", "SDLC_AGENT_REPO": "o/r"}
+    out = identity(wrapped, "env")
+    assert out.returncode == 0, out.stderr
+    text = open(gh_r).read()
+    assert f"exec '{tmp / 'bin' / 'gh'}'" in text, text

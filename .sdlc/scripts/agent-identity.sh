@@ -246,9 +246,13 @@ print_env() {
     echo "agent-identity: identity '$identity' not configured; this session acts as you (see .sdlc/docs/agent-identity.md)" >&2
     return 0
   fi
-  local bin="$runtime/bin" real_gh name email requester pin repo
-  real_gh="$(command -v gh || true)"
-  [[ -n "$real_gh" && "$real_gh" != "$bin/gh" ]] || die "gh not found on PATH"
+  # One wrapper per repo (#358): every session on the machine shares $runtime, and the wrapper
+  # pins one repo's identity, so a single shared one gave every session the identity of
+  # whichever started last. The real gh is the first on PATH that isn't one of these wrappers.
+  local bin real_gh name email requester pin repo
+  bin="$runtime/$(repo_key)/bin"
+  real_gh="$(type -ap gh | grep -v "^$runtime/" | head -n 1 || true)"
+  [[ -n "$real_gh" ]] || die "gh not found on PATH"
   # The config and repo found now, pinned into the gh wrapper and the credential helper, so a
   # call from a process that moved XDG_CONFIG_HOME, or from another checkout, still finds this
   # identity (#235).
