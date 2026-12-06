@@ -11,7 +11,7 @@ so a mislaid file says where it belongs. `status` is open, done (merged, not dep
 withdrawn; `pr`, optional, is the PR that shipped the change. `make validate` holds the file to
 its folder, and check-plan-first.sh holds a build PR to `done`. It is a file of its own because
 editing intent.md, bug.md or spec.md trips the gate title check and the out-of-date check.
-A folder with no change.toml is allowed for now.
+Every change folder has one: `make validate` fails on a folder without it (#272 part 2).
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ FIX = "run `make sync-changes CHANGE={} FIX=1`"
 
 
 def check_meta(dirs: Collection[Path]) -> list[Problem]:
-    """Each change.toml there is agrees with its folder."""
+    """Each folder has a change.toml, and it agrees with its folder."""
     problems: list[Problem] = []
     for change_dir in dirs:
         path = change_dir / META
@@ -137,9 +137,10 @@ def check_meta(dirs: Collection[Path]) -> list[Problem]:
         except MetaError as e:
             problems.append(Problem(path, str(e)))
             continue
-        if meta is None:
-            continue
         fix = FIX.format(change_dir.name)
+        if meta is None:
+            problems.append(Problem(path, f"missing: every change folder has one, so {fix}"))
+            continue
         want = expected(change_dir, meta.status)
         for key in ("number", "slug"):
             if getattr(meta, key) != getattr(want, key):

@@ -213,7 +213,11 @@ def next_step(change_dir: Path, merged: bool, root: Path | None = None, rev: str
     unmerged = False
     if meta and meta.status == DONE:
         if merged or root is None or done_on_main(root, slug) is not False:
-            detail = "built and merged" + (f" ({meta.pr})" if meta.pr else "")
+            pr = meta.pr
+            if not pr and root is not None:
+                # A build marks itself done before its PR has a number: git has it (#272 part 2).
+                pr = finished(change_dir, root, rev)[1]
+            detail = "built and merged" + (f" ({pr})" if pr else "")
             return Next(slug, where, "done", detail)
         unmerged = True
     by_git, pr = finished(change_dir, root, rev)

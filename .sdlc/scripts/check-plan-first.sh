@@ -18,8 +18,8 @@
 # A tooling change (#221, intent.md says `Kind: tooling`) has no spec, so its code may touch only
 # the paths main's CLAUDE.md lists on a `Tooling paths:` line (space-separated; an entry ending in
 # / is a folder). With no such line, the tooling path is off and a tooling change's code fails.
-# A build PR (from build/<slug>) ships the change, so its change.toml must say done (#272). A
-# folder with no change.toml passes for now.
+# A build PR (from build/<slug>) ships the change, so its change.toml must say done (#272), and
+# it must have one (#272 part 2).
 set -uo pipefail
 
 branch="${1:-}"
@@ -58,7 +58,12 @@ require_done() {  # a build PR's change.toml says done, so merging it makes that
     echo "::error::changes/$slug/change.toml can't be read, so its status can't be checked."
     exit 1
   fi
-  [[ "$status" == done || "$status" == none ]] && return 0
+  [[ "$status" == "done" ]] && return 0
+  if [[ "$status" == "none" ]]; then
+    echo "::error::This PR builds $slug, but changes/$slug has no change.toml. Run" \
+      "'make sync-changes CHANGE=$slug STATUS=done FIX=1' and commit it, so merging marks it done."
+    exit 1
+  fi
   echo "::error::This PR builds $slug, but its change.toml says $status. Run" \
     "'make sync-changes CHANGE=$slug STATUS=done FIX=1' and commit it, so merging marks it done."
   exit 1

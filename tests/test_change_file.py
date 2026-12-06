@@ -76,7 +76,9 @@ def test_validate_holds_the_file_to_its_folder(tmp_path, text, heading, why) -> 
     d = tmp_path / SLUG
     d.mkdir()
     (d / "intent.md").write_text(heading)
-    assert check_meta([d]) == [], "no file is allowed for now"
+    assert [p.message for p in check_meta([d])] == [
+        f"missing: every change folder has one, so run `make sync-changes CHANGE={SLUG} FIX=1`"
+    ], "#272 part 2: a folder without the file fails"
     (d / META).write_text(text)
     assert any(why in p.message for p in check_meta([d]))
 
@@ -196,7 +198,7 @@ def test_status_shows_it(repo, capsys) -> None:
         (f"build/{SLUG}", toml(status="withdrawn"), 1),
         (f"build/{SLUG}", "nope", 1),
         (f"build/{SLUG}", toml(status="done"), 0),
-        (f"build/{SLUG}", None, 0),
+        (f"build/{SLUG}", None, 1),  # every folder has one since #272 part 2
         (f"plan/{SLUG}", toml(status="open"), 0),
     ],
 )

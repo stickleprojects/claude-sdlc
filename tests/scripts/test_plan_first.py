@@ -4,6 +4,8 @@ import pytest
 
 from conftest import REPO, run
 
+from .helpers import change_toml
+
 # --- CI: no code before the plan (#44) -------------------------------------------------------
 
 
@@ -13,6 +15,8 @@ def plan_tree(tmp_path):
     for rel in ("changes/0003-x/spec.md", "changes/0005-z/bug.md", "changes/0005-z/spec.md"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x\n")
+    for slug in ("0003-x", "0005-z"):
+        (tmp_path / "changes" / slug / "change.toml").write_text(change_toml(slug))
     return tmp_path
 
 

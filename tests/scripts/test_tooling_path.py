@@ -6,7 +6,7 @@ import pytest
 
 from conftest import REPO, run
 
-from .helpers import spec_pr
+from .helpers import change_toml, spec_pr
 
 INTENT = "# Intent: smoke test\n\nKind: tooling\n\n## Problem\n\nx\n"
 TOOLING = ["changes/0004-t/intent.md", "changes/0004-t/plan.md", "scripts/smoke.sh"]
@@ -22,6 +22,8 @@ def tree(tmp_path):
         "changes/0003-x/intent.md": "# Intent\n\n<!-- Kind: tooling -->\n",
         "changes/0003-x/spec.md": "# spec\n",
         "changes/0003-x/plan.md": "# plan\n",
+        "changes/0004-t/change.toml": change_toml("0004-t"),
+        "changes/0003-x/change.toml": change_toml("0003-x"),
     }.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)

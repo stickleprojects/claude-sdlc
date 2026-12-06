@@ -106,8 +106,10 @@ def report_and_spec(repo: Path, spec: bool = True, status: str = "done") -> None
     files = {f"changes/{SLUG}/bug.md": BUG}
     if spec:
         files[f"changes/{SLUG}/spec.md"] = SPEC
-        heading = BUG.split("\n")[0].removeprefix("# Bug: ")
-        files[f"changes/{SLUG}/change.toml"] = Meta(SLUG[:4], SLUG, heading, status).render()
+    else:
+        status = "open"  # a report alone: nothing is built yet
+    heading = BUG.split("\n")[0].removeprefix("# Bug: ")
+    files[f"changes/{SLUG}/change.toml"] = Meta(SLUG[:4], SLUG, heading, status).render()
     commit(repo, f"bug({SLUG}): 150 cents shows as $1.5", files)
 
 
@@ -240,7 +242,9 @@ def test_full_path_check_passes_a_report_only(consumer):
 
 def test_full_path_check_accepts_an_intent_for_a_decision(consumer):
     intent = (REPO / ".sdlc/templates/intent.md").read_text()
-    commit(consumer, f"intent({SLUG}): big prices", {f"changes/{SLUG}/intent.md": intent})
+    meta = Meta(SLUG[:4], SLUG, "<short title>", "open").render()  # as make new-change writes it
+    files = {f"changes/{SLUG}/intent.md": intent, f"changes/{SLUG}/change.toml": meta}
+    commit(consumer, f"intent({SLUG}): big prices", files)
     assert check(consumer, FULL).returncode == 0
 
 
