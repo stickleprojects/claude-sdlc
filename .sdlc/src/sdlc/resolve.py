@@ -33,6 +33,8 @@ LOCAL = Path(".sdlc-local")
 OVERRIDABLE = ("skills/", "agents/", "templates/", "prompts/", "REVIEW.md")
 # Hooks can be added (rows in .sdlc-local/hooks/hooks.tsv, scripts beside it), never replaced.
 LOCAL_HOOKS = "hooks/"
+# The local hook table: dispatch.sh runs it after .sdlc/hooks/hooks.tsv, so it adds rows (#367).
+LOCAL_HOOK_TABLE = "hooks/hooks.tsv"
 
 EXTENDS = re.compile(r"\A\s*<!--\s*extends\s*-->[ \t]*\n?")
 OPERATION = re.compile(
@@ -225,6 +227,8 @@ def check_overrides(root: Path) -> list[tuple[Path, str]]:
         if rel == "local.mk":
             continue  # make settings, not an override
         if rel.startswith(LOCAL_HOOKS):
+            if rel == LOCAL_HOOK_TABLE:
+                continue  # its rows run after the framework's table, never instead of it
             if (root / FRAMEWORK / rel).exists():  # added hooks are fine; replacing one isn't
                 problems.append((root / LOCAL / rel, f"{rel} can't be overridden ({_why(rel)})"))
             continue
