@@ -6,7 +6,7 @@ import re
 
 from conftest import REPO
 
-PIPED_GREP_Q = re.compile(r"\|\s*grep\s+-[a-zA-Z]*q")
+PIPED_GREP_Q = re.compile(r"(?<!\|)\|(?!\|)\s*grep\s+-[a-zA-Z]*q")  # a pipe, not ||
 SCRIPTS = [
     *(REPO / ".sdlc/scripts").glob("*.sh"),
     *(REPO / ".sdlc/hooks").glob("*.sh"),
@@ -30,3 +30,4 @@ def test_the_guard_sees_the_pattern():
     assert PIPED_GREP_Q.search("a |grep -qxF -- y")
     assert not PIPED_GREP_Q.search("a | grep -vE x >/dev/null")
     assert not PIPED_GREP_Q.search('grep -q x <<<"$y"')
+    assert not PIPED_GREP_Q.search("a || grep -q x <<<y"), "|| is not a pipe"

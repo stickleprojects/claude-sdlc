@@ -208,7 +208,7 @@ main() {
     installed+=("$2")
     grep -qxF -- "$1" <<<"$fw_exec" && executables+=("$2")
     # Its old copy was carried to .sdlc/ (below), so this path now gets the new file as is.
-    if printf '%s\n' ${carried[@]+"${carried[@]}"} | grep -qxF -- "$2"; then
+    if printf '%s\n' ${carried[@]+"${carried[@]}"} | grep -xF -- "$2" >/dev/null; then
       cp "$new" "$2"
       return
     fi
@@ -465,7 +465,7 @@ main() {
       while IFS= read -r -d '' file; do
         file="${file#./}"
         [[ "$file" == *__pycache__* ]] && continue
-        [[ "$dst" == .github/workflows ]] && printf '%s\n' "${skip_workflows[@]}" | grep -qxF "$file" && continue
+        [[ "$dst" == .github/workflows ]] && printf '%s\n' "${skip_workflows[@]}" | grep -xF "$file" >/dev/null && continue
         # The stubs in .sdlc/claude/ go to .claude/ (their own rows above), not to .sdlc/ too (#205).
         [[ "$src" == .sdlc && "$file" == claude/* ]] && continue
         install_file "$src/$file" "$dst/$file"
@@ -481,7 +481,7 @@ main() {
     grep -qxF -- "$old" "$files_list" && continue
     [[ -e "$old" ]] || continue
     # Carried to .sdlc/ with its edits: the old copy goes.
-    if printf '%s\n' ${carried[@]+"${carried[@]}"} | grep -qxF -- "$old"; then
+    if printf '%s\n' ${carried[@]+"${carried[@]}"} | grep -xF -- "$old" >/dev/null; then
       rm -f -- "$old"
       continue
     fi
