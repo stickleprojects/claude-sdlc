@@ -13,6 +13,7 @@ import pytest
 
 from conftest import REPO, commit, copy_working_tree, git, hook, init_repo, run
 from sdlc.artifacts import BUG_CHAIN, CHAIN
+from sdlc.meta import Meta
 
 # Most of the suite's time. `make check` runs these only with FULL=1, which CI sets on pushes
 # to main and the release always sets; `make test` always runs them.
@@ -1204,14 +1205,16 @@ def test_readable_requirements_hold_new_specs_and_leave_merged_ones(consumer):
     commit(
         consumer,
         "merged before the rule",
-        {"changes/0001-done/intent.md": intent, "changes/0001-done/spec.md": old_form},
+        {"changes/0001-done/intent.md": intent, "changes/0001-done/spec.md": old_form}
+        | {"changes/0001-done/change.toml": Meta("0001", "0001-done", "I", "done").render()},
     )
     assert make(consumer, "validate").returncode == 0, "done work is left alone"
     git(consumer, "checkout", "-q", "-b", "spec/0002-new")
     commit(
         consumer,
         "new spec",
-        {"changes/0002-new/intent.md": intent, "changes/0002-new/spec.md": old_form},
+        {"changes/0002-new/intent.md": intent, "changes/0002-new/spec.md": old_form}
+        | {"changes/0002-new/change.toml": Meta("0002", "0002-new", "I", "open").render()},
     )
     broken = make(consumer, "validate")
     assert broken.returncode != 0
@@ -1828,7 +1831,12 @@ def test_the_plan_gate_guards_the_consumer(consumer):
 
 def test_ci_holds_the_plan_rule_in_the_consumer(consumer):
     """#44: the synced check fails a change's code PR without its plan, then passes with it."""
-    commit(consumer, "spec(0001-a): spec", {"changes/0001-a/spec.md": "# spec\n"})
+    meta = Meta("0001", "0001-a", "a", "done").render()  # a build PR marks it done (#272)
+    commit(
+        consumer,
+        "spec(0001-a): spec",
+        {"changes/0001-a/spec.md": "# spec\n", "changes/0001-a/change.toml": meta},
+    )
     check = [".sdlc/scripts/check-plan-first.sh", "build/0001-a"]
     assert run(check, cwd=consumer, input="src/app.ts\n").returncode == 1
     commit(consumer, "plan(0001-a): plan", {"changes/0001-a/plan.md": "# plan\n"})
@@ -1840,7 +1848,8 @@ def test_bug_path_full_turns_the_fast_path_off_in_the_consumer(consumer):
     commit(
         consumer,
         "bug(0002-b): report and spec",
-        {"changes/0002-b/bug.md": "# bug\n", "changes/0002-b/spec.md": "# spec\n"},
+        {"changes/0002-b/bug.md": "# bug\n", "changes/0002-b/spec.md": "# spec\n"}
+        | {"changes/0002-b/change.toml": Meta("0002", "0002-b", "b", "done").render()},
     )
     check = [".sdlc/scripts/check-plan-first.sh", "build/0002-b"]
     assert run(check, cwd=consumer, input="src/app.ts\n").returncode == 0
@@ -1900,6 +1909,7 @@ def test_a_tooling_change_runs_end_to_end_in_the_consumer(consumer):
     folder = consumer / "changes" / "0002-smoke"
     folder.mkdir(parents=True)
     (folder / "intent.md").write_text("# T\n\nKind: tooling\n\n" + artifact(CHAIN["intent.md"]))
+    (folder / "change.toml").write_text(Meta("0002", "0002-smoke", "T", "open").render())
     commit(consumer, "chore(0002-smoke): intent")
     assert make(consumer, "validate").returncode == 0
     assert "0002-smoke\tintent\tsdlc-plan\ta tooling change" in make(consumer, "next").stdout
@@ -1922,7 +1932,12 @@ def test_a_tooling_change_runs_end_to_end_in_the_consumer(consumer):
     (folder / "plan.md").write_text("# T\n\nSpec: none (tooling path)\n\n" + plan)
     commit(consumer, "chore(0002-smoke): plan")
     assert run(gate, cwd=consumer, env=env, input=edit).returncode == 0
-    commit(consumer, "chore(0002-smoke): the script", {"scripts/smoke.sh": "true\n"})
+    done = Meta("0002", "0002-smoke", "T", "done").render()  # the build PR marks it done (#272)
+    commit(
+        consumer,
+        "chore(0002-smoke): the script",
+        {"scripts/smoke.sh": "true\n", "changes/0002-smoke/change.toml": done},
+    )
     validate = make(consumer, "validate")
     assert validate.returncode == 0, validate.stdout + validate.stderr
 

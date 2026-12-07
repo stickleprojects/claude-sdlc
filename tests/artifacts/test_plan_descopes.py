@@ -5,6 +5,7 @@ import pytest
 from conftest import commit, git
 from sdlc.artifacts import BUG_CHAIN, CHAIN, check_change
 from sdlc.cli import main
+from sdlc.meta import Meta
 
 from .helpers import REPO, edited_plan, plan_with, with_dod, write
 
@@ -107,7 +108,8 @@ def test_validate_requires_descopes_only_in_plans_the_branch_edits(branch_repo: 
         branch_repo,
         "plan: merged before descopes",
         {change + "intent.md": sections["intent.md"], change + "spec.md": sections["spec.md"]}
-        | {change + "plan.md": old_plan},
+        | {change + "plan.md": old_plan}
+        | {change + "change.toml": Meta("0001", "0001-x", "T", "open").render()},
     )
     git(branch_repo, "switch", "-q", "-c", "next")
     root = ["--root", str(branch_repo), "check"]

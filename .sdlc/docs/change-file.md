@@ -1,6 +1,6 @@
 # change.toml: what a change is, and whether it's done
 
-Each change folder has a `change.toml` (#272):
+Each change folder has a `change.toml` (#272). `make validate` fails on a folder without one; `make sync-changes FIX=1` creates the missing ones:
 
 ```toml
 number = "0058"
@@ -49,4 +49,3 @@ It compares with `origin/main`, never commits, and exits 1 while anything is lef
 
 - CI finds a build PR by its branch name. A change shipped from another branch must be set by hand.
 - A fix merged under another name looks open to git, so the sweep fills it in as `open`.
-- A folder with no `change.toml` is allowed for now, and `make next` reads git history for it, as before.

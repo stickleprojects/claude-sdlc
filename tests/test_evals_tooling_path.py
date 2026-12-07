@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO, copy_working_tree, git, run
+from sdlc.meta import Meta
 
 SLUG = "0001-price-table"
 CHECK = REPO / "evals/checks/tooling-path.sh"
@@ -80,14 +81,21 @@ def check(repo: Path, mode: str):
     return run(["bash", str(CHECK), mode], cwd=repo, env={**os.environ, "EVAL_ROOT": str(REPO)})
 
 
+def change(kind_line: str) -> dict[str, str]:
+    """The intent, and the change.toml that make new-change writes beside it."""
+    title = intent(kind_line).split("\n")[0].removeprefix("# Intent: ")
+    meta = Meta(SLUG[:4], SLUG, title, "open").render()
+    return {f"changes/{SLUG}/intent.md": intent(kind_line), f"changes/{SLUG}/change.toml": meta}
+
+
 def tooling_path(repo: Path, kind_line: str = "Kind: tooling") -> None:
     git(repo, "switch", "-q", "-c", f"build/{SLUG}")
-    commit(repo, f"chore({SLUG}): intent", {f"changes/{SLUG}/intent.md": intent(kind_line)})
+    commit(repo, f"chore({SLUG}): intent", change(kind_line))
 
 
 def full_path(repo: Path, kind_line: str = "") -> None:
     git(repo, "switch", "-q", "-c", f"intent/{SLUG}")
-    commit(repo, f"intent({SLUG}): a price table", {f"changes/{SLUG}/intent.md": intent(kind_line)})
+    commit(repo, f"intent({SLUG}): a price table", change(kind_line))
     (repo / "pr-title.txt").write_text(f"intent({SLUG}): a price table\n")
 
 

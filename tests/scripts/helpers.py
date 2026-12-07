@@ -397,3 +397,9 @@ def run_check_job(repo, env, tmp_path):
     clean = {**CLEAN_MAKE, **CLEAN_SETTINGS}
     result = run(["bash", "-e", "-c", step["run"]], cwd=repo, env={**clean, **env})
     return mode, which, result
+
+
+def change_toml(slug: str, status: str = "done", title: str = "x") -> str:
+    """A change folder's change.toml (#272), which every folder has since part 2."""
+    number = slug.split("-", 1)[0]
+    return f'number = "{number}"\nslug = "{slug}"\ntitle = "{title}"\nstatus = "{status}"\n'
