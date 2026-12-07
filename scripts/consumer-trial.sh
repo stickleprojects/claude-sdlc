@@ -80,7 +80,7 @@ cmd_sync() {
 warn_no_review() {
   local changed was
   git -C "$dir/repo" show "$1:.github/workflows/sdlc-claude-review.yml" 2>/dev/null \
-    | grep -qE '^  pull_request_target:' && return 0
+    | grep -E '^  pull_request_target:' >/dev/null && return 0
   changed="$(git -C "$dir/repo" diff --name-only "$1" HEAD \
     | grep -E '^\.github/workflows/(sdlc-)?claude-' | tr '\n' ' ' || true)"
   [[ -n "$changed" ]] || return 0

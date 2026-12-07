@@ -56,7 +56,7 @@ close_superseded() {  # $1 = change dir, $2 = new PR number
   local old
   for old in $(gh api "repos/$repo/pulls?state=open&per_page=100" \
     --jq '.[] | select(.head.ref | test("^spec/[0-9]+$")) | .number'); do
-    if gh api "repos/$repo/pulls/$old/files?per_page=100" --jq '.[].filename' | grep -qxF "$1/spec.md"; then
+    if gh api "repos/$repo/pulls/$old/files?per_page=100" --jq '.[].filename' | grep -xF "$1/spec.md" >/dev/null; then
       gh api "repos/$repo/issues/$old/comments" --silent \
         -f body="Superseded by #$2, which carries the spec for \`$1\` on its own branch."
       gh api -X PATCH "repos/$repo/pulls/$old" --silent -f state=closed

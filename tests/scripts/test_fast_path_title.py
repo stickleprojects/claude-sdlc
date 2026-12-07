@@ -68,3 +68,15 @@ def test_build_has_the_fast_path_section_intent_and_its_anchor_name():
     build = (REPO / ".sdlc/skills/build/SKILL.md").read_text()
     assert "### 3c. Bug fast path (no plan.md)" in build
     assert "(#3c-bug-fast-path-no-planmd)" in build
+
+
+def test_a_long_file_list_passes_every_time():
+    """`a | grep -q b` under pipefail: grep -q exits at its first match, and `a`, still writing,
+    gets SIGPIPE, so the check failed at random on long PRs (#366). With a megabyte of names the
+    writer is always still writing, so the old pipeline always fails."""
+    files = [*FAST, *(f"src/generated/module_{i:05d}_with_a_long_name.py" for i in range(30000))]
+    result = run(
+        ["bash", ".sdlc/scripts/check-pr-title.sh", "fix(0010-z): export no longer hangs"],
+        input="".join(f"{f}\n" for f in files),
+    )
+    assert result.returncode == 0, result.stdout

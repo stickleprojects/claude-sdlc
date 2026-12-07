@@ -132,7 +132,7 @@ if [[ -z "$branch" ]]; then
           stop "$slug is a bug: the fast path (build) or a plan?" "name one: work-on.sh $number build/$slug, or plan/$slug"
         fi
         branch="plan/$slug"
-        if git -C "$root" show "origin/main:changes/$slug/intent.md" 2>/dev/null | grep -q '^Kind: tooling'; then
+        if git -C "$root" show "origin/main:changes/$slug/intent.md" 2>/dev/null | grep '^Kind: tooling' >/dev/null; then
           branch="build/$slug"
         fi ;;
       sdlc-spec) stop "$slug's next step is its spec, which CI writes from the intent" "or name the branch: work-on.sh $number spec/$slug" ;;
