@@ -179,7 +179,7 @@ fi
 
 step "4. Claude token secret (CLAUDE_CODE_OAUTH_TOKEN)"
 has_secret=0
-gh secret list -R "$repo" --json name -q '.[].name' | grep -qx CLAUDE_CODE_OAUTH_TOKEN && has_secret=1
+gh secret list -R "$repo" --json name -q '.[].name' | grep -x CLAUDE_CODE_OAUTH_TOKEN >/dev/null && has_secret=1
 if ((has_secret)) && ! ((dry)) && ! ((skip_token)); then
   read -rp "  secret already exists; replace it? [y/N] " answer
   [[ "$answer" == [yY]* ]] || skip_token=1
@@ -311,7 +311,7 @@ else
     else run gh variable set "${pair%%=*}" -R "$repo" --body "${pair#*=}"; ((dry)) || ok "set variable ${pair%%=*}"
     fi
   done
-  if ((update_agent_key == 0)) && gh secret list -R "$repo" --json name -q '.[].name' | grep -qx SDLC_AGENT_APP_KEY; then
+  if ((update_agent_key == 0)) && gh secret list -R "$repo" --json name -q '.[].name' | grep -x SDLC_AGENT_APP_KEY >/dev/null; then
     ok "secret SDLC_AGENT_APP_KEY (after a rekey, re-run with --update-agent-key)"
   elif ((dry)); then echo "    would store $ci's private key as secret SDLC_AGENT_APP_KEY"
   else .sdlc/scripts/agent-identity.sh key | gh secret set SDLC_AGENT_APP_KEY -R "$repo"; ok "stored secret SDLC_AGENT_APP_KEY ($ci)"

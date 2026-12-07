@@ -52,7 +52,7 @@ fast_path_slug() {
   slug="$(sed -nE 's#^changes/([^/]+)/bug\.md$#\1#p' <<<"$gate_files" | head -1)"
   [[ -n "$slug" ]] || return 1
   grep -qvE "^changes/$slug/(bug|spec|plan)\.md$" <<<"$gate_files" && return 1
-  grep -vE '^(changes/|docs/)' <<<"$files" | grep -qvE '^[^/]+\.md$' || return 1
+  grep -vE '^(changes/|docs/)' <<<"$files" | grep -vE '^[^/]+\.md$' >/dev/null || return 1
   echo "$slug"
 }
 
@@ -63,7 +63,7 @@ tooling_slug() {
   slug="$(sed -nE 's#^changes/([^/]+)/(intent|plan)\.md$#\1#p' <<<"$gate_files" | sort -u)"
   [[ -n "$slug" && "$slug" != *$'\n'* ]] || return 1
   grep -qvE "^changes/$slug/(intent|plan)\.md$" <<<"$gate_files" && return 1
-  grep -vE '^(changes/|docs/)' <<<"$files" | grep -qvE '^[^/]+\.md$' || return 1
+  grep -vE '^(changes/|docs/)' <<<"$files" | grep -vE '^[^/]+\.md$' >/dev/null || return 1
   [[ -d "changes/$slug" ]] || return 1
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   [[ "$(PYTHONPATH="$here/.sdlc/src" python3 -m sdlc.cli kind "changes/$slug" 2>/dev/null)" == tooling ]] \
@@ -78,7 +78,7 @@ amended_slug() {
   slug="$(sed -nE 's#^changes/([^/]+)/(spec|plan)\.md$#\1#p' <<<"$gate_files" | sort -u)"
   [[ -n "$slug" && "$slug" != *$'\n'* ]] || return 1
   grep -qvE "^changes/$slug/(spec|plan)\.md$" <<<"$gate_files" && return 1
-  grep -vE '^(changes/|docs/)' <<<"$files" | grep -qvE '^[^/]+\.md$' || return 1
+  grep -vE '^(changes/|docs/)' <<<"$files" | grep -vE '^[^/]+\.md$' >/dev/null || return 1
   echo "$slug"
 }
 plan_changes_listed() {
