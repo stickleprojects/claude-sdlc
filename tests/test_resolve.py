@@ -169,6 +169,26 @@ def test_validate_reports_an_override_whose_block_is_gone(tmp_path, capsys):
     ]
 
 
+def test_validate_accepts_the_local_hook_table_beside_the_frameworks(tmp_path):
+    """Every consumer has .sdlc/hooks/hooks.tsv, and dispatch.sh runs the local table after it, so
+    the local table adds rows and isn't an override. A local copy of a hook script still is (#367)."""
+    project(tmp_path)
+    (tmp_path / ".sdlc/hooks").mkdir()
+    (tmp_path / ".sdlc/hooks/hooks.tsv").write_text("PreToolUse\tEdit\t.sdlc/hooks/x.sh\n")
+    (tmp_path / ".sdlc/hooks/x.sh").write_text("exit 0\n")
+    (tmp_path / ".sdlc-local/hooks").mkdir(parents=True)
+    (tmp_path / ".sdlc-local/hooks/hooks.tsv").write_text("PreToolUse\tBash\tscripts/guard.sh\n")
+    (tmp_path / ".sdlc-local/hooks/x.sh").write_text("exit 1\n")
+    problems = check_overrides(tmp_path)
+    assert [(p.relative_to(tmp_path).as_posix(), m) for p, m in problems] == [
+        (
+            ".sdlc-local/hooks/x.sh",
+            "hooks/x.sh can't be overridden"
+            " (hooks can be added in .sdlc-local/hooks/hooks.tsv, not replaced)",
+        )
+    ]
+
+
 def test_sdlc_new_uses_the_projects_template_without_block_markers(tmp_path):
     (tmp_path / ".sdlc/templates").mkdir(parents=True)
     (tmp_path / ".sdlc/templates/intent.md").write_text(
