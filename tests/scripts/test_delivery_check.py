@@ -114,6 +114,22 @@ def test_clause_check_reports_unreadable_requirement_lines_as_unchecked(fake_cla
     assert "could not be read as a requirement" in entry["unchecked"]
 
 
+def test_clause_check_reports_unreadable_criteria_as_unchecked(fake_claude, tmp_path):
+    # #374: a criterion it can't read made its requirement look untested, without a word.
+    change = tmp_path / "0001-search"
+    shutil.copytree(REPO / CLAUSE_FIXTURE, change)
+    spec = change / "spec.md"
+    text = spec.read_text()
+    first = next(line for line in text.splitlines() if line.startswith("- AC1 "))
+    spec.write_text(text.replace(first, f"{first}\n- AC1A (R1): an odd one."))
+    answer = 'CLAUSES: [{"requirement": "R1", "clauses": []}]'
+    result, _ = fake_claude(answer, "--stage", "spec", str(change))
+    assert result.returncode == 0, result.stderr
+    [entry] = [e for e in json.loads(result.stdout) if e["requirement"] is None]
+    assert entry["text"] == "- AC1A (R1): an odd one." and entry["stage"] == "spec"
+    assert "could not be read as a criterion" in entry["unchecked"]
+
+
 @pytest.mark.parametrize(
     ("quote", "kept"),
     [

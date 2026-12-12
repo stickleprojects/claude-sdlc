@@ -139,7 +139,7 @@ HEADING_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
 MILESTONE_RE = re.compile(r"^###\s+(M\d+)\b.*$", re.MULTILINE)
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # An acceptance criterion: `- AC1 (R1): ...` (or `- A1 ...`), the form coverage checks read.
-CRITERION_RE = re.compile(r"^\s*[-*]\s+(?:\*\*)?AC?\d+\b", re.MULTILINE)
+CRITERION_RE = re.compile(r"^\s*[-*]\s+(?:\*\*)?AC?\d+[a-z]?\b", re.MULTILINE)
 NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 
 
@@ -495,9 +495,20 @@ def check_criteria(path: Path) -> list[Problem]:
         return []  # reported as a missing section
     body = section(text, "Acceptance criteria")
     expected = "expected '- AC<n> (R<n>): ...' bullets"
-    # A readable criterion passes, even with numbered steps nested under it.
+    # A readable criterion passes, even with numbered steps nested under it, as long as no bullet
+    # that starts like a criterion ID is unreadable: that one would drop out of the clause check
+    # without a word (#374).
     if CRITERION_RE.search(body):
-        return []
+        from sdlc.clauses import unreadable_criteria  # clauses imports this module
+
+        return [
+            Problem(
+                path,
+                f"can't read this as a criterion ({expected}; '- AC<n>a' for one "
+                f"inserted between two others): {line}",
+            )
+            for line in unreadable_criteria(text)
+        ]
     if NUMBERED_RE.search(body):
         return [Problem(path, f"Acceptance criteria are a numbered list; {expected}")]
     return [Problem(path, f"Acceptance criteria has no criterion that can be read; {expected}")]
