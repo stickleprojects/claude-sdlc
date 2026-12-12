@@ -53,7 +53,7 @@ Follow the `sdlc-agent-identity` skill's rules 3 and 4 (`.sdlc/skills/agent-iden
 Fetch and merge first (*One actor per finding*). Then, so the next review doesn't find what this push left stale (spellbound3d#183, #173):
 
 1. **Nothing out of date.** Run `make next REF=origin/main` and act on anything it reports for this change: a build.md, plan or spec the push makes stale is fixed in the same push.
-2. **Every changed requirement traced.** For each requirement or criterion the push adds or rewords, run `make clauses CHANGE=<slug>` and check that each of its clauses traces to a criterion, to the design text that depends on it (the plan's Approach and Steps) and to a test. Fix the whole requirement, not only the clause a finding named. <!-- rule: findings.requirements-traced -->
+2. **Every changed requirement traced.** For each requirement or criterion the push adds or rewords, run `make clauses CHANGE=<slug>` (its `unreadable_criteria` must be empty) and check that each of its clauses traces to a criterion, to the design text that depends on it (the plan's Approach and Steps) and to a test. Fix the whole requirement, not only the clause a finding named. <!-- rule: findings.requirements-traced -->
 3. **The PR body still true.** Reread the PR body (`gh api repos/{owner}/{repo}/pulls/<N> --jq .body`) and update any statement the push makes false, such as "the spec wasn't amended" or a test count (`gh api -X PATCH repos/{owner}/{repo}/pulls/<N> -F body=@<file>`). <!-- rule: findings.pr-body-true -->
 
 Commit and post as the `sdlc-agent-identity` skill says (explicit paths, commit trailers, no @-mentions).

@@ -177,7 +177,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | Id | Rule | Held by |
 |---|---|---|
 | `spec.requirements` | Requirements are numbered and testable on their own | `check: .sdlc/src/sdlc/artifacts.py::check_requirements` |
-| `spec.criteria-format` | Criteria are `- AC<n> (R<n>): …` bullets, tested at their level | `check: .sdlc/src/sdlc/artifacts.py::check_criteria` |
+| `spec.criteria-format` | Criteria are `- AC<n> (R<n>): …` bullets (`AC<n>a` between two), tested at their level | `check: .sdlc/src/sdlc/artifacts.py::check_criteria` |
 | `spec.clause-coverage` | Every clause has a criterion or an Untestable line | nothing |
 | `spec.policy-concerns` | Apply every policy skill; write None only after checking | nothing |
 | `spec.claude-owns-format` | Claude owns text formats; parsing fails safe; CI warns on what it can't read | nothing |

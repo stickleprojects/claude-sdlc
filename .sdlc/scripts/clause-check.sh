@@ -138,10 +138,14 @@ check() {
             | if .approved == null or ($a != "" and ($d | contains($a))) then .
               else . + {approved: null, approval_not_found: .approved} end end)' <<<"$results")"
   fi
-  # Lines under ## Requirements that couldn't be read as a requirement: nothing checked them.
+  # Lines under ## Requirements that couldn't be read as a requirement, and criteria that couldn't
+  # be read as one (#374): nothing checked them.
   jq -c --argjson b "$blocks" --arg s "$stage" '. + ($b.unreadable // [] | map(
     {requirement: null, text: ., stage: $s,
-     unchecked: "this line under ## Requirements could not be read as a requirement (expected \"- R<n>. <requirement>\"), so nothing checked it"}))' \
+     unchecked: "this line under ## Requirements could not be read as a requirement (expected \"- R<n>. <requirement>\"), so nothing checked it"}))
+    + ($b.unreadable_criteria // [] | map(
+    {requirement: null, text: ., stage: $s,
+     unchecked: "this line under ## Acceptance criteria could not be read as a criterion (expected \"- AC<n> (R<n>): ...\", or \"- AC<n>a\" between two others), so no requirement counts it"}))' \
     <<<"$results"
 }
 
