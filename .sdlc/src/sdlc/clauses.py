@@ -27,10 +27,10 @@ CRITERION_LINE_RE = re.compile(
     r"^\s*[-*]\s+(?:\*\*)?(AC?\d+(?-i:[a-z])?|Untestable)\b(?!\.\d)(?:\*\*)?\s*(.*)$",
     re.IGNORECASE,
 )
-# A top-level bullet under ## Acceptance criteria that starts like a criterion ID (`AC`, `A` and a
-# digit, perhaps with a separator): if CRITERION_LINE_RE can't read it, it is reported, never
-# dropped (#374).
-CRITERION_LIKE_RE = re.compile(r"^[-*]\s+(?:\*\*)?AC?[\s._-]?\d", re.IGNORECASE)
+# A top-level bullet under ## Acceptance criteria that starts like a criterion ID (`AC` and a
+# digit, perhaps after a separator, or `A` straight before a digit): if CRITERION_LINE_RE can't
+# read it, it is reported, never dropped (#374). Prose such as `- A 404 is returned` isn't one.
+CRITERION_LIKE_RE = re.compile(r"^[-*]\s+(?:\*\*)?(?:AC[\s._-]?\d|A\d)", re.IGNORECASE)
 # A group label between requirements, such as `**Tests**`, ends the requirement above it.
 GROUP_LABEL_RE = re.compile(r"^\*\*[^*]+\*\*:?$")
 # A top-level list entry: a marker then a space, so a group label like `**Search**` isn't one.

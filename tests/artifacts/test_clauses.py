@@ -194,6 +194,7 @@ def test_clauses_leave_criterion_steps_and_prose_alone() -> None:
     spec = CLAUSE_SPEC.replace(
         "- AC5: no requirement cited.",
         "- AC5: no requirement cited.\n  - AC5 detail, indented\nAll pass in CI.\n"
-        "- Also: a bullet that isn't a criterion.\n<!-- - AC9X in a comment -->",
+        "- Also: a bullet that isn't a criterion.\n<!-- - AC9X in a comment -->\n"
+        "- A 404 is returned for a missing role.\n- a 3-step flow ends on the list.",  # PR #375
     )
     assert unreadable_criteria(spec) == []
