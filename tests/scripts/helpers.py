@@ -250,6 +250,7 @@ case "$path" in
     (($(wc -l < "$D/heads") > 1)) && sed -i 1d "$D/heads"
     ref="$(cat "$D/ref")"
     echo "{\"head\": {\"sha\": \"$head\", \"ref\": \"$ref\"}}" > "$D/pull.json"; serve pull.json ;;
+  repos/o/r/issues/7/labels/review) [[ ! -e "$D/unlabel-fails" ]] || exit 1 ;;  # -X DELETE
   repos/o/r/issues/7/labels)
     if ((post)); then [[ ! -e "$D/label-fails" ]] || exit 1; else serve labels.json; fi ;;
   repos/o/r/actions/variables/SDLC_AUTO_MERGE)
