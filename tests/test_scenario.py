@@ -641,18 +641,51 @@ def test_sync_reports_missing_required_secret_and_optional_app(
     assert "half set up" not in out
 
 
-def test_sync_reports_a_half_set_up_app(consumer, framework_snapshot, tmp_path):
-    # #82: an App ID and key without the slug opens spec PRs the review then rejects.
+@pytest.mark.parametrize(
+    "secrets, variables, expect, absent",
+    [
+        # #82: an App ID and key without the slug opens spec PRs the review then rejects.
+        (
+            "SDLC_AGENT_APP_KEY",
+            "SDLC_AGENT_APP_ID",
+            "WARNING: the agent App has no SDLC_AGENT_APP_SLUG",
+            "half set up",
+        ),
+        # An ID without the key: spec-from-intent's App step runs and fails.
+        ("", "SDLC_AGENT_APP_ID SDLC_AGENT_APP_SLUG", "ERROR: the agent App is half set up", None),
+        ("", "SDLC_AGENT_APP_ID", "SDLC_AGENT_APP_KEY missing", None),
+        # A key without the ID: spec-from-intent skips the App, so the key goes unused.
+        ("SDLC_AGENT_APP_KEY", "", "WARNING: the agent App is half set up", "ERROR"),
+        # #377: the slug alone works (the review accepts the App's PRs); it's no error.
+        ("", "SDLC_AGENT_APP_SLUG", "note: only SDLC_AGENT_APP_SLUG is set", "half set up"),
+    ],
+)
+def test_sync_reports_each_half_of_the_app(
+    consumer, framework_snapshot, tmp_path, secrets, variables, expect, absent
+):
     out = sync_with_gh(
         consumer,
         framework_snapshot,
         tmp_path,
-        secrets="CLAUDE_CODE_OAUTH_TOKEN SDLC_AGENT_APP_KEY",
-        variables="SDLC_AGENT_APP_ID",
+        secrets=f"CLAUDE_CODE_OAUTH_TOKEN {secrets}".strip(),
+        variables=variables,
     ).stdout
-    assert "ERROR: the agent App is half set up" in out
-    assert "SDLC_AGENT_APP_SLUG missing" in out
+    assert expect in out
+    if absent:
+        assert absent not in out
+    assert "not set (optional): the agent App" not in out
     assert "MISSING (required)" not in out
+
+
+def test_sync_says_nothing_of_the_slug_when_the_key_cant_be_read(
+    consumer, framework_snapshot, tmp_path
+):
+    # The key might be set, so neither "slug alone" nor "half set up" can be said.
+    out = sync_with_gh(
+        consumer, framework_snapshot, tmp_path, secrets="forbidden", variables="SDLC_AGENT_APP_SLUG"
+    ).stdout
+    assert "not checked: can't read o/r's secret names" in out
+    assert "agent App" not in out
 
 
 def test_sync_is_quiet_when_everything_is_set(consumer, framework_snapshot, tmp_path):
