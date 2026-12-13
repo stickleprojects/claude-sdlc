@@ -168,6 +168,7 @@ def request_review(tmp_path):
         target_runs=(),
         labels=(),
         label_fails=False,
+        unlabel_fails=False,
         sha=PUSHED,
         ref="feat/x",
         cwd=REPO,
@@ -184,6 +185,9 @@ def request_review(tmp_path):
         (state / "label-fails").unlink(missing_ok=True)
         if label_fails:
             (state / "label-fails").write_text("")
+        (state / "unlabel-fails").unlink(missing_ok=True)
+        if unlabel_fails:
+            (state / "unlabel-fails").write_text("")
         (state / "calls").unlink(missing_ok=True)
         env = {
             "PATH": f"{fake}:{os.environ['PATH']}",

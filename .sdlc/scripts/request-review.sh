@@ -20,6 +20,9 @@
 #      review never runs on the old one. Without a label to add, there's nothing to wait for.
 # With --again, steps 1 and 2 become one check for a queued or running review: if there is none,
 # it adds the label, whatever SDLC_AUTO_MERGE says.
+# A label that's already on counts only while a review of the commit is queued or running. A run
+# cancelled before its "Clear the review label" step leaves the label on with no review coming, so
+# without such a run the script takes the label off and adds it again (#371).
 # It prints one line saying what it did and why, for the session and the PR reply. It exits 0
 # whatever happened, so it never fails the session that called it.
 #
@@ -77,10 +80,10 @@ head_is_pushed() {
 # A Claude review run on the pushed commit that is queued, running or finished: not one the job's
 # condition skipped (a push without auto-merge) or one a newer run cancelled. Right after a push, a
 # finished one is that push's review. With --again it was the last review, so only an unfinished
-# run counts.
+# run counts, as it does with the argument `unfinished`.
 review_run_started() {
   local runs unfinished=""
-  [[ -n "$again" ]] && unfinished='| select(.status != "completed")'
+  [[ -n "$again" || "${1:-}" == unfinished ]] && unfinished='| select(.status != "completed")'
   local counted="| select(.conclusion != \"skipped\" and .conclusion != \"cancelled\") $unfinished]"
   runs="$(gh api "repos/$repo/actions/runs?head_sha=$sha&event=pull_request&per_page=100" --jq "
     [.workflow_runs[] | select(.path | endswith(\"/sdlc-claude-review.yml\")) $counted
@@ -90,12 +93,20 @@ review_run_started() {
     [.workflow_runs[] | select(.display_title | startswith(\"Claude review of #$pr at $sha\")) $counted
     | length" 2>/dev/null)" && ((runs > 0))
 }
+# add_label <why> [relabel]: with relabel, the stale label comes off first, since adding a label
+# that's already on starts nothing.
 add_label() {
   until_ok head_is_pushed || {
     echo "Not adding the review label ($1): the PR's head is still ${head:0:7}, not the pushed" \
       "$short; add the label once GitHub shows the push, or a review would run on the old commit."
     return
   }
+  if [[ -n "${2:-}" ]] &&
+    ! gh api "repos/$repo/issues/$pr/labels/review" -X DELETE --silent 2>/dev/null; then
+    echo "Couldn't take the stale review label off ($1): remove it and add it again by hand to" \
+      "review $short."
+    return
+  fi
   if gh api "repos/$repo/issues/$pr/labels" -f "labels[]=review" --silent 2>/dev/null; then
     echo "Added the review label: $1."
   else
@@ -106,7 +117,13 @@ add_label() {
 head=""
 labels="$(gh api "repos/$repo/issues/$pr/labels" --jq '[.[].name] | index("review") != null' 2>/dev/null)"
 if [[ "$labels" == true ]]; then
-  echo "Not adding the review label: it's already on, so a review of $short is about to start."
+  # Someone may have only just added it, so give its run time to show up.
+  if until_ok review_run_started unfinished; then
+    echo "Not adding the review label: it's already on, and a review of $short is queued or running."
+  else
+    why="it was already on, but no review of $short is queued or running (a cancelled run"
+    add_label "$why leaves it on)" relabel
+  fi
   exit 0
 fi
 
