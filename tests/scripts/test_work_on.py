@@ -250,7 +250,8 @@ def test_a_finished_stage_moves_the_copy_on_to_the_next(world):
         ([{"state": "merged", "oid": "HEAD"}], True, "it has uncommitted or untracked files"),
     ],
 )
-def test_an_unfinished_stage_keeps_the_copy_where_it_is(world, prs, dirty, says):
+def test_an_unfinished_stage_keeps_the_copy_where_it_is_and_still_opens_it(world, prs, dirty, says):
+    # #400: the copy is the change's, not a stage's: a move it can't make doesn't stop it opening.
     world.clone()
     world.next_says("sdlc-plan")
     assert world.work_on("0063").returncode == 0
@@ -265,8 +266,31 @@ def test_an_unfinished_stage_keeps_the_copy_where_it_is(world, prs, dirty, says)
         (world.copy / "notes.txt").write_text("mine\n")
     world.next_says("sdlc-build")
     result = world.work_on("0063")
-    assert result.returncode == 1
-    assert says in result.stderr and "nothing was changed" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert f"{world.copy} stays on plan/{SLUG}: {says}" in result.stdout
+    assert on(world.copy) == f"plan/{SLUG}"
+    # No terminal here, so it prints the command and the first prompt the session gets.
+    assert f"SDLC_CHANGE={SLUG}" in result.stdout
+    prompt = result.stdout.split("and give it this prompt:", 1)[1]
+    assert f"couldn't move this copy from plan/{SLUG} to build/{SLUG}: {says}" in prompt
+    assert "git switch" in prompt and f"-c build/{SLUG}" in prompt, "how to move it once clear"
+    assert ("notes.txt" in prompt) == dirty, "the files in the way"
+
+
+def test_a_copy_that_cant_move_opens_in_a_terminal_with_the_reason_first(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    head = git(world.copy, "rev-parse", "HEAD")
+    world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
+    (world.copy / "assets.import").write_text("changed by an editor\n")
+    world.next_says("sdlc-build")
+    result = world.work_on_in_a_terminal("--prompt", "carry on", "0063")
+    assert result.returncode == 0, result.stdout
+    log = world.log.read_text()
+    assert "ARG 0063 garden" in log and f"PWD {world.copy}" in log
+    assert "it has uncommitted or untracked files" in log and "assets.import" in log
+    assert "carry on" in log, "the handed-over prompt comes after"
     assert on(world.copy) == f"plan/{SLUG}"
 
 
@@ -530,6 +554,24 @@ def test_with_a_terminal_setting_a_number_alone_opens_a_window(world, tmp_path):
     assert f"SDLC_CHANGE={SLUG}" in (tmp_path / "term.out").read_text()
 
 
+def test_a_window_for_a_copy_that_cant_move_tells_its_session_why(world, tmp_path):
+    # #400: the window runs work-on again with the branch asked for, so it finds the same block.
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    head = git(world.copy, "rev-parse", "HEAD")
+    world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
+    (world.copy / "assets.import").write_text("changed by an editor\n")
+    world.next_says("sdlc-build")
+    result = world.work_on("0063", **_counting_terminal(tmp_path))
+    assert result.returncode == 0, result.stderr
+    _wait_for(tmp_path / "term.done")
+    out = (tmp_path / "term.out").read_text()
+    assert "uncommitted or untracked files" in out and "assets.import" in out
+    assert (tmp_path / "term.count").read_text() == "window\n"
+    assert on(world.copy) == f"plan/{SLUG}"
+
+
 def test_here_starts_claude_in_this_terminal_even_with_a_terminal_setting(world, tmp_path):
     world.branch(f"build/{SLUG}")
     world.clone()
@@ -641,6 +683,6 @@ def test_commits_after_the_merged_prs_head_still_keep_the_copy_where_it_is(world
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
     # Named: with the number alone, plan (still unmerged) is the change's branch, and reopens.
     result = world.work_on("0063", f"build/{SLUG}")
-    assert result.returncode == 1
-    assert "isn't part of the merged PR" in result.stderr
+    assert result.returncode == 0, result.stderr  # it opens where it is (#400)
+    assert f"stays on plan/{SLUG}: its commit isn't part of the merged PR" in result.stdout
     assert on(world.copy) == f"plan/{SLUG}"
