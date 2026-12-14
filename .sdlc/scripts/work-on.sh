@@ -2,10 +2,11 @@
 # Work on a change in its own copy of the code, with a Claude session that knows which change it's
 # for (#279): starts it, continues it, or picks it up at its next stage.
 #
-# Usage: .sdlc/scripts/work-on.sh [--no-start] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
+# Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
 #   .sdlc/scripts/work-on.sh 0063                        the change's branch, worked out
 #   .sdlc/scripts/work-on.sh 0063 build/0063-garden      that branch
 #   --no-start      set up the copy and print how to start Claude in it
+#   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389)
 #   --prompt, --prompt-file (- reads stdin): the new session starts on that text at once, as when a
 #                   session hands over work the person asked it to start
 #
@@ -22,12 +23,14 @@
 #
 # Exits 0 when Claude started or the copy is ready, 1 when it stops (it says why), 2 on bad usage.
 # Runs on bash 3.2 (stock macOS): no mapfile, no empty-array expansion under set -u.
-# Env: SDLC_CLAUDE (agent-session.sh: the command to run instead of `claude`; the tests use it).
+# Env: SDLC_TERMINAL (--new-window: the command that runs a command in a new window, with {title}
+#        for its title, e.g. `mate-terminal --title {title} --`; unset, it prints the command).
+#      SDLC_CLAUDE (agent-session.sh: the command to run instead of `claude`; the tests use it).
 #      SDLC_PROC (default /proc; the tests point it elsewhere to take the lsof path, as on macOS).
 set -euo pipefail
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,11s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 stop() {
@@ -36,7 +39,7 @@ stop() {
   exit 1
 }
 
-start=1 own_prompt="" prompt_file=""
+start=1 window=0 own_prompt="" prompt_file=""
 trap '[[ -z $own_prompt ]] || rm -f -- "$own_prompt"' EXIT
 # The text from --prompt or stdin, in a file only this user can read, gone when this exits.
 prompt_from() {
@@ -50,6 +53,7 @@ args=()
 while (($#)); do
   case "$1" in
     --no-start) start=0; shift ;;
+    --new-window) window=1; shift ;;
     --prompt)
       (($# >= 2)) || usage
       [[ -z "$prompt_file" ]] || usage
@@ -72,6 +76,7 @@ while (($#)); do
   esac
 done
 ((${#args[@]} >= 1 && ${#args[@]} <= 2)) || usage
+((start || !window)) || usage  # --no-start and --new-window ask for opposite things
 number="${args[0]}" branch="${args[1]:-}"
 [[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
 if [[ -n "$branch" && ! "$branch" =~ ^(intent|spec|plan|build)/$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
@@ -198,6 +203,33 @@ if [[ -n "$prompt_file" ]]; then
 fi
 title="$number ${slug#"$number"-}"
 title="${title//-/ }"
+# --new-window (#389): a window from SDLC_TERMINAL runs this script again, with a terminal, so the
+# session starts the usual way (identity cleared, busy check, agent-session.sh). The prompt goes in a
+# file only this user can read; the window reads it and deletes it before anything else.
+if ((window)); then
+  if [[ -z "${SDLC_TERMINAL:-}" ]]; then
+    echo "work-on: --new-window needs SDLC_TERMINAL, the command that runs a command in a new window," >&2
+    echo "  with {title} for its title, e.g. SDLC_TERMINAL='mate-terminal --title {title} --'" >&2
+    start=0  # so it prints the command below, even in a terminal
+  else
+    read -r -a term <<<"$SDLC_TERMINAL"
+    for i in "${!term[@]}"; do term[i]="${term[i]//\{title\}/$title}"; done
+    handed=""
+    if [[ -n "$prompt_file" ]]; then
+      handed="$(mktemp "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/work-on-window.XXXXXX")"
+      chmod 600 "$handed"
+      cat -- "$prompt_file" > "$handed"
+    fi
+    # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
+    run='cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
+      exec "$2" --prompt "$p" "$3" "$5"; fi; exec "$2" "$3" "$5"'
+    "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
+      </dev/null >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+    echo "work-on: opened a window for $title, in $path"
+    exit 0
+  fi
+fi
 if ((start == 0)) || ! [[ -t 0 && -t 1 ]]; then
   echo "Ready: $path"
   echo "Start Claude in it with:"
