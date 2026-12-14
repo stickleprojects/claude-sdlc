@@ -82,3 +82,15 @@ def test_the_review_reads_thread_state_from_the_file_not_the_api():
     assert text.count(".review-threads.json") >= 4
     assert ".sdlc/scripts/review-threads.sh" in text
     assert "gh api graphql" not in text.split("--allowedTools")[1]
+
+
+def test_each_thread_says_who_resolved_it_a_person_or_a_bot(threads):
+    # #365: a person's resolve can settle a descope; the agent's App's can't.
+    by_person = {**thread(resolved=True), "resolvedBy": {"login": "kieron", "__typename": "User"}}
+    by_app = {**thread(resolved=True), "resolvedBy": {"login": "claude-x", "__typename": "Bot"}}
+    out = json.loads(threads([by_person, by_app, thread()]).stdout)
+    assert [t["resolved_by"] for t in out] == [
+        {"author": "kieron", "bot": False},
+        {"author": "claude-x", "bot": True},
+        None,
+    ]

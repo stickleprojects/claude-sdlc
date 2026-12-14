@@ -19,7 +19,7 @@ def test_a_descope_waits_for_a_persons_reply(descopes):
         result = descopes([thread])
         assert result.returncode == 1
         assert result.stdout.startswith("A descope waits for a person's decision: The export")
-        assert "Reply Approved: <name>, <date>, or send it back" in result.stdout
+        assert "Reply Approved: <name>, <date>, or resolve once built" in result.stdout
 
 
 def test_an_approved_reply_from_a_person_decides_it_and_names_them(descopes):
@@ -361,3 +361,43 @@ def test_a_finding_that_quotes_a_marker_is_not_that_thread(descopes, marker):
         result = descopes([descope_thread(first=quoted, by=by)])
         assert result.returncode == 0, (by, result.stdout)
         assert result.stdout.strip() == "no descopes to approve"
+
+
+# --- a person's resolve settles a descope after a re-review (#365) ---------------------------
+
+PERSON = ("kieron", "User")
+
+
+def test_a_descope_a_person_resolved_is_settled_once_a_review_ran_after_its_last_comment(descopes):
+    # #391: the agent replied that it tried it for real, and Kieron resolved the thread.
+    agent = note("claude-sdlc-claude", "Tried for real: it works.", "2026-11-13T11:00:00Z", "Bot")
+    thread = descope_thread(agent, resolved_by=PERSON)
+    result = descopes([thread], reviewed="2026-11-13T12:00:00Z")
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.strip() == "descopes decided: resolved by @kieron, re-reviewed"
+
+
+def test_a_descope_a_person_resolved_before_any_re_review_waits_for_one(descopes):
+    agent = note("claude-sdlc-claude", "Built.", "2026-11-13T11:00:00Z", "Bot")
+    result = descopes([descope_thread(agent, resolved_by=PERSON)], reviewed="2026-11-13T10:30:00Z")
+    assert result.returncode == 1
+    assert result.stdout.startswith("@kieron resolved a descope (The export")
+    assert "add the review label" in result.stdout
+    assert descopes([descope_thread(resolved_by=PERSON)], reviewed=None).returncode == 1
+
+
+def test_a_descope_the_agents_app_resolved_is_not_settled(descopes):
+    later = "2026-11-13T12:00:00Z"
+    for by in (("claude-sdlc-claude", "Bot"), None):
+        thread = descope_thread(resolved=True, resolved_by=by)
+        result = descopes([thread], reviewed=later)
+        assert result.returncode == 1, by
+        assert result.stdout.startswith("A descope waits for a person's decision")
+
+
+def test_a_persons_resolve_doesnt_settle_session_decisions(descopes):
+    first = "**Important:** Session decisions: needs approval. Two amendments."
+    thread = descope_thread(first=first, resolved_by=PERSON)
+    result = descopes([thread], reviewed="2026-11-13T12:00:00Z")
+    assert result.returncode == 1
+    assert "or send it back" in result.stdout
