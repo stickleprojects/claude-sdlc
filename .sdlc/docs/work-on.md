@@ -37,6 +37,16 @@ EOF
 
 The new session starts on that text at once. The text gets a header saying another Claude session handed it over at the person's request, and that any decision or approval quoted in it is reported, not given. The new session still asks wherever it must. In single quotes or a quoted heredoc (`<<'EOF'`), `$`, backticks and `!` stay as typed. The text never goes into the repo: it's held in a file only you can read, which is deleted once read.
 
+### In a new window
+
+A Claude session has no terminal, so `work-on.sh` run from one only prints the command. With `--new-window`, it opens a terminal window instead, and the new session starts there, the usual way:
+
+```
+SDLC_TERMINAL='mate-terminal --title {title} --' .sdlc/scripts/work-on.sh --new-window --prompt '/sdlc-build' 0063
+```
+
+`SDLC_TERMINAL` is the command that runs a command in a new window on your machine, with `{title}` for the window's title (the change's number and name), e.g. `gnome-terminal --title {title} --` or `kitty --title {title}`. Set it in your shell profile. Without it, `--new-window` says how to set it and prints the command. The window runs `work-on.sh` again, so the same checks hold: no Claude already running in the copy, and none of the calling session's identity. The prompt goes in a file only you can read, which the window deletes as it starts.
+
 ## Clean up
 
 ```
@@ -60,6 +70,7 @@ Ignored files you made by hand (notes, mock-ups; not caches, logs or test report
 - `git`, plus `gh` signed in (to read PRs);
 - Linux's `/proc` or `lsof` (macOS), to see which folders a Claude session runs in. With neither, `work-on.sh` refuses rather than guess;
 - bash 3.2 or later, so stock macOS will do;
-- for `work-on.sh` to start Claude, a terminal and `claude` on `PATH`.
+- for `work-on.sh` to start Claude, a terminal and `claude` on `PATH`;
+- for `--new-window`, `SDLC_TERMINAL` (above).
 
 Opening a new terminal window is up to your desktop: a launcher can run `work-on.sh` in a new window.

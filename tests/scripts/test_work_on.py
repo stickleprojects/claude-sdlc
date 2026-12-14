@@ -377,6 +377,103 @@ def test_it_keeps_to_bash_3_2_which_stock_macos_has():
     assert '${first[@]+"${first[@]}"}' in code
 
 
+# --- --new-window (#389) ----------------------------------------------------------------------
+
+# A terminal program: records its arguments, then runs the command after `--`, as a window would.
+STUB_TERMINAL = """#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$TERM_LOG.args"
+while (($#)) && [[ "$1" != -- ]]; do shift; done
+shift
+"$@" > "$TERM_LOG.out" 2>&1
+touch "$TERM_LOG.done"
+"""
+
+
+def _wait_for(path, seconds=10):
+    end = time.time() + seconds
+    while not path.exists() and time.time() < end:
+        time.sleep(0.05)
+    assert path.exists(), f"the window never ran: no {path}"
+
+
+def test_new_window_runs_work_on_again_in_a_window_titled_for_the_change(world, tmp_path):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    term = tmp_path / "term"
+    term.write_text(STUB_TERMINAL)
+    term.chmod(0o755)
+    log = tmp_path / "term"
+    result = world.work_on(
+        "--new-window",
+        "--prompt",
+        "carry on with the build",
+        "0063",
+        SDLC_TERMINAL=f"{term} --title {{title}} --",
+        TERM_LOG=str(log),
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"opened a window for 0063 garden, in {world.copy}" in result.stdout
+    _wait_for(tmp_path / "term.done")
+    args = (tmp_path / "term.args").read_text().splitlines()
+    assert args[:3] == ["--title", "0063 garden", "--"], "the title is one argument"
+    # The window's work-on had no terminal here, so it printed the command and the prompt it got.
+    out = (tmp_path / "term.out").read_text()
+    assert f"SDLC_CHANGE={SLUG}" in out and "carry on with the build" in out
+    handed = [a for a in args if "work-on-window." in a]
+    assert handed and not any(os.path.exists(h) for h in handed), "the window deletes the prompt"
+    assert on(world.copy) == f"build/{SLUG}"
+
+
+def test_new_window_without_a_terminal_setting_says_how_and_prints_the_command(world):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on("--new-window", "0063")
+    assert result.returncode == 0, result.stderr
+    assert "--new-window needs SDLC_TERMINAL" in result.stderr
+    assert "Start Claude in it with:" in result.stdout
+
+
+def test_new_window_and_no_start_together_are_bad_usage(world):
+    world.clone()
+    result = world.work_on("--new-window", "--no-start", "0063")
+    assert result.returncode == 2 and not world.copy.exists()
+
+
+def test_new_window_with_a_terminal_that_isnt_a_command_stops_and_leaves_no_prompt(world, tmp_path):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on(
+        "--new-window", "--prompt", "secret plans", "0063", SDLC_TERMINAL="no-such-terminal --"
+    )
+    assert result.returncode == 1
+    assert "SDLC_TERMINAL runs no-such-terminal, which isn't a command here" in result.stderr
+    assert not list(tmp_path.glob("work-on-window.*")), "no prompt file is left behind"
+
+
+def test_a_window_launch_that_fails_deletes_the_prompt(world, tmp_path):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    failing = tmp_path / "failing-term"
+    failing.write_text('#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$TERM_LOG"\nexit 3\n')
+    failing.chmod(0o755)
+    log = tmp_path / "failing.args"
+    result = world.work_on(
+        "--new-window",
+        "--prompt",
+        "secret plans",
+        "0063",
+        SDLC_TERMINAL=f"{failing} --",
+        TERM_LOG=str(log),
+    )
+    assert result.returncode == 0, result.stderr
+    _wait_for(log)
+    handed = [a for a in log.read_text().splitlines() if "work-on-window." in a]
+    end = time.time() + 10
+    while handed and os.path.exists(handed[0]) and time.time() < end:
+        time.sleep(0.05)
+    assert handed and not os.path.exists(handed[0])
+
+
 # --- squash merges (#388): a merged PR counts, though main has no ancestry from it -----------
 
 
