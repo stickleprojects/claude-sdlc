@@ -45,7 +45,7 @@ A Claude session has no terminal, so `work-on.sh` run from one only prints the c
 SDLC_TERMINAL='mate-terminal --title {title} --' .sdlc/scripts/work-on.sh --new-window --prompt '/sdlc-build' 0063
 ```
 
-`SDLC_TERMINAL` is the command that runs a command in a new window on your machine, with `{title}` for the window's title (the change's number and name), e.g. `gnome-terminal --title {title} --` or `kitty --title {title}`. Set it in your shell profile. Without it, `--new-window` says how to set it and prints the command. The window runs `work-on.sh` again, so the same checks hold: no Claude already running in the copy, and none of the calling session's identity. The prompt goes in a file only you can read, which the window deletes as it starts.
+`SDLC_TERMINAL` is the command that runs a command in a new window on your machine, with `{title}` for the window's title (the change's number and name), e.g. `gnome-terminal --title {title} --` or `kitty --title {title}`. Set it in your shell profile. Without it, `--new-window` says how to set it and prints the command. The window runs `work-on.sh` again, so the same checks hold: no Claude already running in the copy, and none of the calling session's identity. The prompt goes in a file only you can read, which the window deletes as it starts. Claude starts there with `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1`, so the window keeps that title (#393).
 
 ## Clean up
 
