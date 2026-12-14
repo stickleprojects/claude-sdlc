@@ -61,7 +61,7 @@ A copy is removed only when:
 - it isn't the main checkout, locked, or the folder you're in;
 - no process works in it (a Claude session, a build).
 
-**Squash or rebase merges:** both the move to the next stage and the clean-up need the copy's commit to be on `origin/main`. A squash or rebase merge puts new commits there instead, so both refuse and change nothing: remove a finished copy yourself with `git worktree remove .claude/worktrees/<number>`.
+**Squash or rebase merges** put new commits on `origin/main`, not the branch's. The move to the next stage only needs the copy's commit to be part of the merged PR, so it works after them, and a stage whose PR merged that way no longer counts as an unmerged branch (#388). The clean-up still needs the commit on `origin/main`, so it refuses and changes nothing: remove a finished copy yourself with `git worktree remove .claude/worktrees/<number>`.
 
 Ignored files you made by hand (notes, mock-ups; not caches, logs or test reports) are first copied to `~/.local/state/removed-worktrees/<repo>/<time>/`. The branches stay: `git branch -d <branch>` deletes a merged one.
 

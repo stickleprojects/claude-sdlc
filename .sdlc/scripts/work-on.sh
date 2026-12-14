@@ -114,6 +114,18 @@ refuse_if_busy() {
   ! busy "$1" || stop "a Claude session is already running in $1: carry on there"
 }
 
+# Whether <commit> is part of a merged PR from <branch>: an ancestor of one of their heads.
+merged_pr_has() {
+  local heads oid
+  heads="$(cd "$root" && gh pr list --head "$1" --state merged --json headRefOid \
+    --jq '.[].headRefOid' 2>/dev/null)" || return 1
+  for oid in $heads; do
+    [[ "$oid" == "$2" ]] && return 0
+    git -C "$root" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 # The branch for a number alone.
 if [[ -z "$branch" ]]; then
   found=()  # read line by line: stock macOS has bash 3.2
@@ -121,6 +133,18 @@ if [[ -z "$branch" ]]; then
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=2)' refs/heads
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=3)' refs/remotes/origin
     } | grep -E "^(intent|spec|plan|build)/$number-" | sort -u)
+  # A squash merge leaves no ancestry on main (#388): a branch whose tip is in a merged PR's head
+  # is merged too. When the PRs can't be read, the branch stays, as before.
+  if ((${#found[@]} > 0)); then
+    kept=()
+    for b in "${found[@]}"; do
+      tip="$(git -C "$root" rev-parse --verify --quiet "refs/heads/$b" \
+        || git -C "$root" rev-parse --verify --quiet "refs/remotes/origin/$b" || true)"
+      if [[ -n "$tip" ]] && merged_pr_has "$b" "$tip"; then continue; fi
+      kept+=("$b")
+    done
+    found=(${kept[@]+"${kept[@]}"})
+  fi
   if ((${#found[@]} > 1)); then
     stop "change $number has several unmerged branches: ${found[*]}" "name one: work-on.sh $number <branch>"
   elif ((${#found[@]} == 1)); then
@@ -166,10 +190,14 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
   [[ "$open" == 0 ]] || refuse "its PR is still open"
   heads="$(cd "$root" && gh pr list --head "$old" --state merged --json headRefOid --jq '.[].headRefOid')" || refuse "its PRs can't be read"
   [[ -n "$heads" ]] || refuse "it has no merged PR"
-  git -C "$path" merge-base --is-ancestor HEAD origin/main || refuse "it has commits that aren't on origin/main"
+  # Part of the merged PR: an ancestor of its head. That holds after a squash merge too, which leaves
+  # main with no ancestry from the branch (#388), so main's ancestry isn't required.
   inpr=0
+  here="$(git -C "$path" rev-parse HEAD)"
   for oid in $heads; do
-    if git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then inpr=1; fi
+    if [[ "$oid" == "$here" ]] || git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then
+      inpr=1
+    fi
   done
   ((inpr)) || refuse "its commit isn't part of the merged PR"
   if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
