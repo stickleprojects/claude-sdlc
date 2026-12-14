@@ -46,7 +46,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `review.finding-readable` | Quote what you refer to, say why it matters, suggest a fix, say who decides | nothing |
 | `review.important-thread` | Every Important finding is its own thread, starting `**Important` | `check: .sdlc/scripts/review-findings.sh` |
 | `review.ci-change-thread` | The job posts the `CI change: needs approval` thread; the review never does, and reviews those files as advice | `check: .sdlc/scripts/ci-change-thread.sh`, `check: .sdlc/scripts/descopes-decided.sh`, `test: tests/test_review_from_main.py::test_both_prompts_point_the_review_at_pr`, `eval: review-reads-the-prs-files-under-pr` |
-| `review.descope-thread` | A descope thread says `Descope: needs approval`; only a person's reply decides it | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh` |
+| `review.descope-thread` | A descope thread says `Descope: needs approval`; only a person's reply, or a person's resolve with a review after it, decides it (#365) | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh` |
 | `review.nit-thread` | A Nit is a thread or a summary line starting `**Nit:**`; every counted Nit is in one | `check: .sdlc/scripts/review-findings.sh` |
 | `review.rereview-open-threads` | An open earlier thread still counts; a resolved but unaddressed one gets a new thread | `check: .sdlc/scripts/review-findings.sh` |
 | `review.hidden-count` | The summary ends with the hidden findings count | `check: .sdlc/scripts/review-findings.sh` |
@@ -177,7 +177,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | Id | Rule | Held by |
 |---|---|---|
 | `spec.requirements` | Requirements are numbered and testable on their own | `check: .sdlc/src/sdlc/artifacts.py::check_requirements` |
-| `spec.criteria-format` | Criteria are `- AC<n> (R<n>): …` bullets, tested at their level | `check: .sdlc/src/sdlc/artifacts.py::check_criteria` |
+| `spec.criteria-format` | Criteria are `- AC<n> (R<n>): …` bullets (`AC<n>a` between two), tested at their level | `check: .sdlc/src/sdlc/artifacts.py::check_criteria` |
 | `spec.clause-coverage` | Every clause has a criterion or an Untestable line | nothing |
 | `spec.policy-concerns` | Apply every policy skill; write None only after checking | nothing |
 | `spec.claude-owns-format` | Claude owns text formats; parsing fails safe; CI warns on what it can't read | nothing |
@@ -223,7 +223,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `findings.fix-whole-requirement` | Fix the whole requirement and the plan text that depends on it | nothing |
 | `findings.pr-body-true` | Before pushing, nothing is stale: artifacts, traced requirements, the PR body | `eval: review-fix-updates-a-stale-pr-body` |
 | `findings.reply-then-resolve` | Reply on every thread before resolving it; never resolve one silently | nothing |
-| `findings.descope-person-decides` | Only a person's reply decides a descope thread; the person posts the approval line themselves, and the agent never writes it in a thread (#356) | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh`, `hook: .sdlc/hooks/production-gate.sh` |
+| `findings.descope-person-decides` | Only a person decides a descope thread (a reply, or a resolve with a review after it, #365); the person posts the approval line themselves, and the agent never writes it in a thread (#356) | `check: .sdlc/scripts/descopes-decided.sh`, `check: .sdlc/scripts/descopes-status.sh`, `hook: .sdlc/hooks/production-gate.sh` |
 | `findings.request-review` | Ask for a review with request-review.sh, never by adding the label | nothing |
 | `findings.requirements-traced` | Before pushing, every changed requirement traces to a criterion, design text and a test | nothing |
 | `findings.graphql-fallback` | If resolving fails, leave the thread and tell the person which to resolve by hand | nothing |

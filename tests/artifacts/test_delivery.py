@@ -139,3 +139,21 @@ def test_clauses_command_warns_and_lists_unreadable_lines(tmp_path: Path, capsys
     assert main(["--root", str(root), "clauses", "0001", "--ref", "HEAD"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["unreadable"] == [] and [b["id"] for b in out["requirements"]] == ["R3"]
+
+
+def test_clauses_command_warns_and_lists_unreadable_criteria(tmp_path: Path, capsys) -> None:
+    # #374: a criterion it can't read is listed, so its requirement doesn't just look untested.
+    import json
+
+    root = clause_repo(tmp_path)
+    spec = root / "changes/0001-search/spec.md"
+    spec.write_text(CLAUSE_SPEC.replace("- AC3 (R1–R3)", "- AC2A (R2): cleared.\n- AC3 (R1–R3)"))
+    for ref in ([], ["--ref", "HEAD"]):
+        assert main(["--root", str(root), "clauses", "0001", *ref]) == 0
+        out, err = capsys.readouterr()
+        assert json.loads(out)["unreadable_criteria"] == ["- AC2A (R2): cleared."]
+        assert "warning: can't read this as a criterion" in err
+    commit(root, "merged with the odd criterion")
+    spec.write_text(spec.read_text().replace("ordered by title", "ordered by date"))
+    assert main(["--root", str(root), "clauses", "0001", "--ref", "HEAD"]) == 0
+    assert json.loads(capsys.readouterr().out)["unreadable_criteria"] == [], "done work"

@@ -135,9 +135,56 @@ def test_request_review_never_labels_the_old_head(request_review):
     assert "still 0ld0000, not the pushed abc1234" in result.stdout
 
 
-def test_request_review_leaves_a_label_that_is_already_on(request_review):
-    result, labelled, _ = request_review(labels=["bug", "review"])
-    assert not labelled and "already on" in result.stdout
+@pytest.mark.parametrize("flags", [(), ("--again",)])
+@pytest.mark.parametrize("status", ["queued", "in_progress"])
+def test_request_review_leaves_a_label_that_is_already_on(request_review, flags, status):
+    run_ = {**review_run(), "status": status}
+    result, labelled, calls = request_review(labels=["bug", "review"], runs=[run_], flags=flags)
+    assert result.returncode == 0 and not labelled
+    assert "already on, and a review of abc1234 is queued or running" in result.stdout
+    assert "-X DELETE" not in calls
+    # A pull_request_target run (ADR 0001) counts too.
+    run_ = {**target_run(), "status": status}
+    result, labelled, _ = request_review(labels=["review"], target_runs=[run_], flags=flags)
+    assert not labelled and "is queued or running" in result.stdout
+
+
+@pytest.mark.parametrize("flags", [(), ("--again",)])
+@pytest.mark.parametrize(
+    "runs",
+    [
+        [],  # the labeled run was cancelled before it showed up as a run of this commit
+        [review_run("cancelled")],  # #370: cancelled before its "Clear the review label" step
+        [review_run("success")],  # finished, so the label left on starts nothing
+    ],
+)
+def test_request_review_adds_a_stale_label_again(request_review, flags, runs):
+    # #371, on #370: a cancelled labeled run left the label on, the script trusted it, and no
+    # review ran until someone removed the label and added it back by hand.
+    result, labelled, calls = request_review(
+        variable="merge", labels=["review"], runs=runs, flags=flags
+    )
+    assert result.returncode == 0 and labelled, result.stdout + result.stderr
+    lines = calls.splitlines()
+    removed = lines.index("api repos/o/r/issues/7/labels/review -X DELETE --silent")
+    added = next(i for i, c in enumerate(lines) if c.startswith("api repos/o/r/issues/7/labels -f"))
+    assert removed < added
+    assert result.stdout == (
+        "Added the review label: it was already on, but no review of abc1234 is queued or "
+        "running (a cancelled run leaves it on).\n"
+    )
+
+
+def test_request_review_waits_for_the_head_before_taking_a_stale_label_off(request_review):
+    result, labelled, calls = request_review(labels=["review"], heads=("0ld0000",))
+    assert not labelled and "-X DELETE" not in calls
+    assert "still 0ld0000, not the pushed abc1234" in result.stdout
+
+
+def test_request_review_says_when_it_couldnt_take_a_stale_label_off(request_review):
+    result, labelled, _ = request_review(labels=["review"], unlabel_fails=True)
+    assert result.returncode == 0 and not labelled
+    assert result.stdout.startswith("Couldn't take the stale review label off")
 
 
 @pytest.fixture

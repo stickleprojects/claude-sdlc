@@ -63,6 +63,11 @@ case "$1 $2" in
   "api graphql")
     if [[ "$*" == *mutation* ]]; then
       [[ -f "$D/mutation-fails" ]] && { echo "Pull request is in clean status" >&2; exit 1; }
+      # GitHub answers with the request's method: an existing request keeps its own (#386).
+      m="$(cat "$D/existing-method" 2>/dev/null)"
+      [[ -n "$m" ]] || m="$(grep -oE 'method=[A-Z]+' <<<"$*" | cut -d= -f2)"
+      printf '{"data":{"x":{"pullRequest":{"autoMergeRequest":{"mergeMethod":"%s"}}}}}' "$m" \
+        | out
       exit 0
     fi
     out < "$D/pr.json" ;;
@@ -81,8 +86,13 @@ esac
 MUTATION = "enablePullRequest" + "AutoMerge"
 
 
-def _pr(decision):
-    pr = {"id": "PR_kw1", "reviewDecision": decision, "baseRefName": "main"}
+def _pr(decision, author="a-person"):
+    pr = {
+        "id": "PR_kw1",
+        "reviewDecision": decision,
+        "baseRefName": "main",
+        "author": {"login": author},
+    }
     return json.dumps({"data": {"repository": {"pullRequest": pr}}})
 
 
@@ -250,6 +260,7 @@ case "$path" in
     (($(wc -l < "$D/heads") > 1)) && sed -i 1d "$D/heads"
     ref="$(cat "$D/ref")"
     echo "{\"head\": {\"sha\": \"$head\", \"ref\": \"$ref\"}}" > "$D/pull.json"; serve pull.json ;;
+  repos/o/r/issues/7/labels/review) [[ ! -e "$D/unlabel-fails" ]] || exit 1 ;;  # -X DELETE
   repos/o/r/issues/7/labels)
     if ((post)); then [[ ! -e "$D/label-fails" ]] || exit 1; else serve labels.json; fi ;;
   repos/o/r/actions/variables/SDLC_AUTO_MERGE)
@@ -355,9 +366,13 @@ def note(who, body, at, kind="User"):
     return {"author": {"login": who, "__typename": kind}, "body": body, "createdAt": at}
 
 
-def descope_thread(*replies, first=DESCOPE, by="claude", resolved=False):
-    nodes = [note(by, first, "2026-11-13T10:00:00Z", "Bot"), *replies]
-    return {"isResolved": resolved, "comments": {"nodes": nodes}}
+def descope_thread(*replies, first=DESCOPE, by="claude", resolved=False, resolved_by=None):
+    """`resolved_by`: (login, kind) of who resolved it, GitHub's resolvedBy (#365)."""
+    nodes = [{**note(by, first, "2026-11-13T10:00:00Z", "Bot"), "databaseId": 101}, *replies]
+    thread = {"isResolved": resolved or bool(resolved_by), "comments": {"nodes": nodes}}
+    if resolved_by:
+        thread["resolvedBy"] = {"login": resolved_by[0], "__typename": resolved_by[1]}
+    return thread
 
 
 # --- sdlc-ci.yml's check job: which step a run makes (#240, #244) -------------------------------

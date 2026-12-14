@@ -53,7 +53,7 @@ Follow the `sdlc-agent-identity` skill's rules 3 and 4 (`.sdlc/skills/agent-iden
 Fetch and merge first (*One actor per finding*). Then, so the next review doesn't find what this push left stale (spellbound3d#183, #173):
 
 1. **Nothing out of date.** Run `make next REF=origin/main` and act on anything it reports for this change: a build.md, plan or spec the push makes stale is fixed in the same push.
-2. **Every changed requirement traced.** For each requirement or criterion the push adds or rewords, run `make clauses CHANGE=<slug>` and check that each of its clauses traces to a criterion, to the design text that depends on it (the plan's Approach and Steps) and to a test. Fix the whole requirement, not only the clause a finding named. <!-- rule: findings.requirements-traced -->
+2. **Every changed requirement traced.** For each requirement or criterion the push adds or rewords, run `make clauses CHANGE=<slug>` (its `unreadable_criteria` must be empty) and check that each of its clauses traces to a criterion, to the design text that depends on it (the plan's Approach and Steps) and to a test. Fix the whole requirement, not only the clause a finding named. <!-- rule: findings.requirements-traced -->
 3. **The PR body still true.** Reread the PR body (`gh api repos/{owner}/{repo}/pulls/<N> --jq .body`) and update any statement the push makes false, such as "the spec wasn't amended" or a test count (`gh api -X PATCH repos/{owner}/{repo}/pulls/<N> -F body=@<file>`). <!-- rule: findings.pr-body-true -->
 
 Commit and post as the `sdlc-agent-identity` skill says (explicit paths, commit trailers, no @-mentions).
@@ -71,7 +71,7 @@ A thread is closed with a reply that says what was decided or changed. Never res
 
    For a dismissed finding, say why it was kept as it is.
 
-   **A `Descope: needs approval` or `Session decisions: needs approval` thread** is decided only by a person's reply (#132); one reply in a Session decisions thread decides everything it lists (#218): the `claude-review` status stays failed until one is there, and a reply from a bot or the agent's App doesn't count. <!-- rule: findings.descope-person-decides -->
+   **A `Descope: needs approval` or `Session decisions: needs approval` thread** is decided only by a person's reply (#132), or for a descope a person's resolve that a later review checks (#365); one reply in a Session decisions thread decides everything it lists (#218): the `claude-review` status stays failed until one is there, and a reply from a bot or the agent's App doesn't count. <!-- rule: findings.descope-person-decides -->
    - **Approved:** the reply says `Approved: <name>, <date>`, with the name of the person who approved it, in their words. Only the person posts it, on the thread themselves, under either identity: ask them to, and leave the thread unresolved. Never write that token in a thread reply, not even as an example, since the check reads it anywhere in a reply and under the person's account yours would count (#356, the production-gate hook blocks it). Write "approve it in this thread" instead.
    - **Sent back:** reply with what will be built, and resolve the thread only once it is. The next review checks the work (add the `review` label), and the status clears when that review has run. A thread left open, such as one you only answered, still needs the person's `Approved:` (#275).
 2. **Resolve** the thread with the GraphQL `resolveReviewThread` mutation. First find the thread id for the comment:

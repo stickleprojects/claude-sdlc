@@ -15,7 +15,7 @@ symptom in bug.md. The checks read only this form:
 ## Acceptance criteria
 
 One check per symptom, each a test that fails today and passes once fixed, one `- AC<n> (R…):`
-bullet each (`- A<n>` also reads), not a numbered list:
+bullet each (`- A<n>` also reads; `- AC1a` for one added between two), not a numbered list:
 
 - AC1 (R1): the test `test_export_shows_finished` fails before the fix and passes after.
 

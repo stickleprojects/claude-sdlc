@@ -2,10 +2,11 @@
 # Work on a change in its own copy of the code, with a Claude session that knows which change it's
 # for (#279): starts it, continues it, or picks it up at its next stage.
 #
-# Usage: .sdlc/scripts/work-on.sh [--no-start] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
+# Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
 #   .sdlc/scripts/work-on.sh 0063                        the change's branch, worked out
 #   .sdlc/scripts/work-on.sh 0063 build/0063-garden      that branch
 #   --no-start      set up the copy and print how to start Claude in it
+#   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389)
 #   --prompt, --prompt-file (- reads stdin): the new session starts on that text at once, as when a
 #                   session hands over work the person asked it to start
 #
@@ -22,12 +23,14 @@
 #
 # Exits 0 when Claude started or the copy is ready, 1 when it stops (it says why), 2 on bad usage.
 # Runs on bash 3.2 (stock macOS): no mapfile, no empty-array expansion under set -u.
-# Env: SDLC_CLAUDE (agent-session.sh: the command to run instead of `claude`; the tests use it).
+# Env: SDLC_TERMINAL (--new-window: the command that runs a command in a new window, with {title}
+#        for its title, e.g. `mate-terminal --title {title} --`; unset, it prints the command).
+#      SDLC_CLAUDE (agent-session.sh: the command to run instead of `claude`; the tests use it).
 #      SDLC_PROC (default /proc; the tests point it elsewhere to take the lsof path, as on macOS).
 set -euo pipefail
 
 usage() {
-  sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,11s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 stop() {
@@ -36,7 +39,7 @@ stop() {
   exit 1
 }
 
-start=1 own_prompt="" prompt_file=""
+start=1 window=0 own_prompt="" prompt_file=""
 trap '[[ -z $own_prompt ]] || rm -f -- "$own_prompt"' EXIT
 # The text from --prompt or stdin, in a file only this user can read, gone when this exits.
 prompt_from() {
@@ -50,6 +53,7 @@ args=()
 while (($#)); do
   case "$1" in
     --no-start) start=0; shift ;;
+    --new-window) window=1; shift ;;
     --prompt)
       (($# >= 2)) || usage
       [[ -z "$prompt_file" ]] || usage
@@ -72,6 +76,7 @@ while (($#)); do
   esac
 done
 ((${#args[@]} >= 1 && ${#args[@]} <= 2)) || usage
+((start || !window)) || usage  # --no-start and --new-window ask for opposite things
 number="${args[0]}" branch="${args[1]:-}"
 [[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
 if [[ -n "$branch" && ! "$branch" =~ ^(intent|spec|plan|build)/$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
@@ -109,6 +114,18 @@ refuse_if_busy() {
   ! busy "$1" || stop "a Claude session is already running in $1: carry on there"
 }
 
+# Whether <commit> is part of a merged PR from <branch>: an ancestor of one of their heads.
+merged_pr_has() {
+  local heads oid
+  heads="$(cd "$root" && gh pr list --head "$1" --state merged --json headRefOid \
+    --jq '.[].headRefOid' 2>/dev/null)" || return 1
+  for oid in $heads; do
+    [[ "$oid" == "$2" ]] && return 0
+    git -C "$root" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 # The branch for a number alone.
 if [[ -z "$branch" ]]; then
   found=()  # read line by line: stock macOS has bash 3.2
@@ -116,6 +133,18 @@ if [[ -z "$branch" ]]; then
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=2)' refs/heads
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=3)' refs/remotes/origin
     } | grep -E "^(intent|spec|plan|build)/$number-" | sort -u)
+  # A squash merge leaves no ancestry on main (#388): a branch whose tip is in a merged PR's head
+  # is merged too. When the PRs can't be read, the branch stays, as before.
+  if ((${#found[@]} > 0)); then
+    kept=()
+    for b in "${found[@]}"; do
+      tip="$(git -C "$root" rev-parse --verify --quiet "refs/heads/$b" \
+        || git -C "$root" rev-parse --verify --quiet "refs/remotes/origin/$b" || true)"
+      if [[ -n "$tip" ]] && merged_pr_has "$b" "$tip"; then continue; fi
+      kept+=("$b")
+    done
+    found=(${kept[@]+"${kept[@]}"})
+  fi
   if ((${#found[@]} > 1)); then
     stop "change $number has several unmerged branches: ${found[*]}" "name one: work-on.sh $number <branch>"
   elif ((${#found[@]} == 1)); then
@@ -161,10 +190,14 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
   [[ "$open" == 0 ]] || refuse "its PR is still open"
   heads="$(cd "$root" && gh pr list --head "$old" --state merged --json headRefOid --jq '.[].headRefOid')" || refuse "its PRs can't be read"
   [[ -n "$heads" ]] || refuse "it has no merged PR"
-  git -C "$path" merge-base --is-ancestor HEAD origin/main || refuse "it has commits that aren't on origin/main"
+  # Part of the merged PR: an ancestor of its head. That holds after a squash merge too, which leaves
+  # main with no ancestry from the branch (#388), so main's ancestry isn't required.
   inpr=0
+  here="$(git -C "$path" rev-parse HEAD)"
   for oid in $heads; do
-    if git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then inpr=1; fi
+    if [[ "$oid" == "$here" ]] || git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then
+      inpr=1
+    fi
   done
   ((inpr)) || refuse "its commit isn't part of the merged PR"
   if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
@@ -198,6 +231,36 @@ if [[ -n "$prompt_file" ]]; then
 fi
 title="$number ${slug#"$number"-}"
 title="${title//-/ }"
+# --new-window (#389): a window from SDLC_TERMINAL runs this script again, with a terminal, so the
+# session starts the usual way (identity cleared, busy check, agent-session.sh). The prompt goes in a
+# file only this user can read; the window reads it and deletes it before anything else.
+if ((window)); then
+  if [[ -z "${SDLC_TERMINAL:-}" ]]; then
+    echo "work-on: --new-window needs SDLC_TERMINAL, the command that runs a command in a new window," >&2
+    echo "  with {title} for its title, e.g. SDLC_TERMINAL='mate-terminal --title {title} --'" >&2
+    start=0  # so it prints the command below, even in a terminal
+  else
+    read -r -a term <<<"$SDLC_TERMINAL"
+    for i in "${!term[@]}"; do term[i]="${term[i]//\{title\}/$title}"; done
+    command -v -- "${term[0]}" >/dev/null \
+      || stop "SDLC_TERMINAL runs ${term[0]}, which isn't a command here" "fix SDLC_TERMINAL, or run without --new-window"
+    handed=""
+    if [[ -n "$prompt_file" ]]; then
+      handed="$(mktemp "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/work-on-window.XXXXXX")"
+      chmod 600 "$handed"
+      cat -- "$prompt_file" > "$handed"
+    fi
+    # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
+    run='cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
+      exec "$2" --prompt "$p" "$3" "$5"; fi; exec "$2" "$3" "$5"'
+    # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
+    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
+        </dev/null >/dev/null 2>&1 || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) &
+    disown 2>/dev/null || true
+    echo "work-on: opened a window for $title, in $path"
+    exit 0
+  fi
+fi
 if ((start == 0)) || ! [[ -t 0 && -t 1 ]]; then
   echo "Ready: $path"
   echo "Start Claude in it with:"

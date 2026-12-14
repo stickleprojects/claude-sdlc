@@ -168,6 +168,7 @@ def request_review(tmp_path):
         target_runs=(),
         labels=(),
         label_fails=False,
+        unlabel_fails=False,
         sha=PUSHED,
         ref="feat/x",
         cwd=REPO,
@@ -184,6 +185,9 @@ def request_review(tmp_path):
         (state / "label-fails").unlink(missing_ok=True)
         if label_fails:
             (state / "label-fails").write_text("")
+        (state / "unlabel-fails").unlink(missing_ok=True)
+        if unlabel_fails:
+            (state / "unlabel-fails").write_text("")
         (state / "calls").unlink(missing_ok=True)
         env = {
             "PATH": f"{fake}:{os.environ['PATH']}",
@@ -246,6 +250,7 @@ def descopes(tmp_path):
         reviews=(),
         head="abc1234",
         reviews_readable=True,
+        checked="",
     ):
         """`reviews`: the PR's reviews, as GitHub's REST API lists them (#318)."""
         files["pull"].write_text(json.dumps({"user": {"login": "author"}, "head": {"sha": head}}))
@@ -255,7 +260,8 @@ def descopes(tmp_path):
             files["reviews"].unlink(missing_ok=True)
         summary_comment = {
             "user": {"login": "claude[bot]"},
-            "body": "## Review\n<!-- review-findings: important=1 nit=0 -->",
+            "body": "## Review\n<!-- review-findings: important=1 nit=0 -->"
+            + (f"\n<!-- descopes-checked: {checked} -->" if checked else ""),
             "updated_at": reviewed,
         }
         files["comments"].write_text(json.dumps([summary_comment] if reviewed else []))

@@ -20,10 +20,17 @@ from sdlc.artifacts import BUILD, COMMENT_RE, LIST_MARKER_RE, section
 REQUIREMENT_RE = re.compile(
     r"^(?:[-*+]|\d+[.)])?\s*(?:\*\*)?(R\d+[a-z]?)\b(?:\*\*)?[.:)]?(?:\*\*)?\s*(.*)$"
 )
-# `- AC1 (R1): text`, `- A1 (R1). text`, or an untestable clause: `- Untestable (R3): ...`.
+# `- AC1 (R1): text`, `- A1 (R1). text`, or an untestable clause: `- Untestable (R3): ...`. A
+# criterion inserted between two others may take one lowercase letter, as requirements do: `AC6a`
+# (#374). The letter is case-sensitive, so `AC6A` doesn't read as a criterion; nor does `AC6.1`.
 CRITERION_LINE_RE = re.compile(
-    r"^\s*[-*]\s+(?:\*\*)?(AC?\d+|Untestable)\b(?:\*\*)?\s*(.*)$", re.IGNORECASE
+    r"^\s*[-*]\s+(?:\*\*)?(AC?\d+(?-i:[a-z])?|Untestable)\b(?!\.\d)(?:\*\*)?\s*(.*)$",
+    re.IGNORECASE,
 )
+# A top-level bullet under ## Acceptance criteria that starts like a criterion ID (`AC` and a
+# digit, perhaps after a separator, or `A` straight before a digit): if CRITERION_LINE_RE can't
+# read it, it is reported, never dropped (#374). Prose such as `- A 404 is returned` isn't one.
+CRITERION_LIKE_RE = re.compile(r"^[-*]\s+(?:\*\*)?(?:AC[\s._-]?\d|A\d)", re.IGNORECASE)
 # A group label between requirements, such as `**Tests**`, ends the requirement above it.
 GROUP_LABEL_RE = re.compile(r"^\*\*[^*]+\*\*:?$")
 # A top-level list entry: a marker then a space, so a group label like `**Search**` isn't one.
@@ -145,6 +152,25 @@ def unreadable(spec: str) -> list[str]:
     return out
 
 
+def unreadable_criteria(spec: str) -> list[str]:
+    """Top-level bullets under ## Acceptance criteria that start like a criterion ID but can't be
+    read as one, such as `- AC6A` or `- AC 6`. Without this, such a criterion was left out of its
+    requirement's block without a word, so the requirement looked untested (#374)."""
+    return [
+        line.strip()
+        for line in COMMENT_RE.sub("", section(spec, "Acceptance criteria")).splitlines()
+        if CRITERION_LIKE_RE.match(line) and not CRITERION_LINE_RE.match(line)
+    ]
+
+
+def criterion_id(raw: str) -> str:
+    """A criterion ID as plans cite it: the prefix in capitals, a letter suffix in lowercase."""
+    if raw.lower() == "untestable":
+        return "Untestable"
+    m = re.match(r"(AC?)(\d+)([a-z]?)$", raw, re.IGNORECASE)
+    return f"{m.group(1).upper()}{m.group(2)}{m.group(3)}" if m else raw
+
+
 def blocks(spec: str, plan: str | None = None, build: str | None = None) -> list[Block]:
     """One block per requirement in the spec's Requirements section.
 
@@ -165,7 +191,7 @@ def blocks(spec: str, plan: str | None = None, build: str | None = None) -> list
     by_id = {b.id: b for b in found}
     criteria_of: dict[str, set[str]] = {b.id: set() for b in found}
     for cid, text in _entries(section(spec, "Acceptance criteria"), CRITERION_LINE_RE):
-        cid = "Untestable" if cid.lower() == "untestable" else cid.upper()
+        cid = criterion_id(cid)
         for rid in sorted(i for i in cited(text) if i.startswith("R") and i in by_id):
             by_id[rid].criteria.append(Criterion(cid, text))
             if cid != "Untestable":
@@ -204,8 +230,9 @@ STAGE_FIELDS = {
 
 def change_blocks(
     root: Path, change_dir: Path, ref: str | None = None, stage: str | None = None
-) -> tuple[list[dict], list[str]]:
-    """The change's blocks as plain dicts, and its unreadable requirement lines. With `ref`, only
+) -> tuple[list[dict], list[str], list[str]]:
+    """The change's blocks as plain dicts, its unreadable requirement lines and its unreadable
+    criterion lines (#374). With `ref`, only
     the blocks that are new or differ from the ones at that ref, so an amendment PR checks only
     what it touched. With `stage` too, only what that stage reads counts as a difference (a new
     build.md doesn't make the plan check read every requirement again, #257). Likewise only the
@@ -220,24 +247,26 @@ def change_blocks(
 
     spec = spec_path.read_text(encoding="utf-8")
     current = [asdict(b) for b in blocks(spec, read(plan_path), read(build_path))]
-    lost = unreadable(spec)
+    lost, lost_criteria = unreadable(spec), unreadable_criteria(spec)
     if ref is None:
-        return current, lost
+        return current, lost, lost_criteria
     old_spec = _git_show(root, ref, spec_path)
     if old_spec is None:
-        return current, lost
+        return current, lost, lost_criteria
     # Only lines the change adds: done work isn't reported again on every amendment.
     lost = [line for line in lost if line not in unreadable(old_spec)]
+    lost_criteria = [line for line in lost_criteria if line not in unreadable_criteria(old_spec)]
     try:
         old_blocks = blocks(
             old_spec, _git_show(root, ref, plan_path), _git_show(root, ref, build_path)
         )
         old = {b.id: asdict(b) for b in old_blocks}
     except ClauseError:
-        return current, lost
+        return current, lost, lost_criteria
     fields = STAGE_FIELDS.get(stage or "build", STAGE_FIELDS["build"])
 
     def seen(b: dict) -> dict:
         return {k: b.get(k) for k in fields}
 
-    return [b for b in current if b["id"] not in old or seen(old[b["id"]]) != seen(b)], lost
+    changed = [b for b in current if b["id"] not in old or seen(old[b["id"]]) != seen(b)]
+    return changed, lost, lost_criteria

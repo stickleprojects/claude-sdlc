@@ -232,3 +232,81 @@ def test_bootstrap_and_sync_never_write_the_auto_merge_setting():
     for path in (".sdlc/scripts/bootstrap-github.sh", ".sdlc/scripts/sync-sdlc.sh"):
         text = (REPO / path).read_text()
         assert not re.search(r"variable (set|delete) SDLC_AUTO_MERGE\b(?!_)", text), path
+
+
+# --- SDLC_AUTO_MERGE_PRS: which PRs get it (#384) --------------------------------------------
+
+
+@pytest.mark.parametrize("prs", [None, "", "all", "ALL"])
+def test_auto_merge_covers_every_pr_by_default(auto_merge, prs):
+    _, go = auto_merge
+    extra = {} if prs is None else {"SDLC_AUTO_MERGE_PRS": prs}
+    result, mutated, _ = go(SDLC_AUTO_MERGE="merge", **extra)
+    assert mutated, result.stderr  # the default PR's author is a person
+
+
+@pytest.mark.parametrize(
+    ("author", "ok"),
+    [
+        ("claude-x", True),  # the agent's App, as GraphQL names it
+        ("claude-x[bot]", True),  # and as REST does
+        ("github-actions", True),  # the pipeline (spec PRs with no App)
+        ("a-person", False),
+        ("someone-elses-app", False),
+    ],
+)
+def test_auto_merge_agent_covers_only_the_agents_and_the_pipelines_prs(auto_merge, author, ok):
+    state, go = auto_merge
+    (state / "pr.json").write_text(_pr("REVIEW_REQUIRED", author))
+    result, mutated, _ = go(
+        SDLC_AUTO_MERGE="merge", SDLC_AUTO_MERGE_PRS="Agent", SDLC_AGENT_APP_SLUG="claude-x"
+    )
+    assert result.returncode == 0
+    assert mutated == ok, result.stderr
+    if not ok:
+        assert f"SDLC_AUTO_MERGE_PRS is agent, and {author} opened it" in result.stderr
+
+
+def test_auto_merge_agent_without_an_app_covers_only_the_pipeline(auto_merge):
+    state, go = auto_merge
+    (state / "pr.json").write_text(_pr("REVIEW_REQUIRED", "claude-x"))
+    _, mutated, calls = go(SDLC_AUTO_MERGE="merge", SDLC_AUTO_MERGE_PRS="agent")
+    assert not mutated
+    assert "actions/variables/SDLC_AGENT_APP_SLUG" in calls  # a session reads the repo variable
+
+
+@pytest.mark.parametrize(
+    ("prs", "reason"),
+    [("none", "SDLC_AUTO_MERGE_PRS is none"), ("some", "use all, agent or none")],
+)
+def test_auto_merge_none_or_an_unknown_value_enables_nothing(auto_merge, prs, reason):
+    _, go = auto_merge
+    result, mutated, _ = go(SDLC_AUTO_MERGE="merge", SDLC_AUTO_MERGE_PRS=prs)
+    assert result.returncode == 0 and not mutated
+    assert reason in result.stderr
+
+
+def test_auto_merge_reads_the_prs_setting_from_the_repo_in_a_session(auto_merge):
+    state, go = auto_merge
+    (state / "var-SDLC_AUTO_MERGE_PRS").write_text(json.dumps({"value": "none"}))
+    _, mutated, _ = go(SDLC_AUTO_MERGE="merge")
+    assert not mutated
+
+
+def test_auto_merge_reports_the_method_github_kept_on_an_existing_request(auto_merge):
+    # #386: GitHub keeps an existing request's method when it's enabled again, so the script reports
+    # the method that applies, and only reports it: switching it is a person's (Kieron, 14 Dec).
+    state, go = auto_merge
+    (state / "existing-method").write_text("SQUASH")
+    result, mutated, calls = go(SDLC_AUTO_MERGE="merge")
+    assert result.returncode == 0 and mutated
+    assert "auto-merge enabled" not in result.stdout
+    assert "auto-merge is on for #7, but as squash, not merge" in result.stderr
+    assert "disable" not in calls.lower(), "never turns a request off itself"
+
+
+def test_auto_merge_reports_success_when_the_existing_request_has_the_same_method(auto_merge):
+    state, go = auto_merge
+    (state / "existing-method").write_text("MERGE")
+    result, _, _ = go(SDLC_AUTO_MERGE="merge")
+    assert "auto-merge enabled for #7 (merge)" in result.stdout and result.stderr == ""

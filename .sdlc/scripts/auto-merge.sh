@@ -15,7 +15,8 @@
 # case). tests/scripts/test_auto_merge_rule.py holds them all to the same answers.
 #
 # Run it straight after opening the PR: GitHub refuses once a PR is approved and green
-# ("clean status"). It enables auto-merge only when all of these hold, and otherwise says why
+# ("clean status"). sdlc-claude-review.yml's auto-merge job runs it on every PR as it opens
+# (#384), so a PR a person or a session opens by hand gets it too. It enables auto-merge only when all of these hold, and otherwise says why
 # and exits 0, so it never fails the job or session that called it:
 #   1. SDLC_AUTO_MERGE is merge, squash or rebase (off when unset), and the repo allows
 #      auto-merge and that merge method.
@@ -30,10 +31,15 @@
 #      Read from branch protection or rulesets. A token that can't read protection (an App
 #      without Administration: read) relies on SDLC_AUTO_MERGE_CONFIRMED=true, which only
 #      bootstrap-github.sh sets, after reading the protection itself.
-# It never merges directly.
+#   5. SDLC_AUTO_MERGE_PRS covers the PR (#384): `all` (the default, also when unset or empty),
+#      `agent` (only PRs the agent's App, SDLC_AGENT_APP_SLUG, or the pipeline's github-actions
+#      opened) or `none`. Case doesn't matter.
+# It never merges directly, and never turns a request off. A PR whose auto-merge is already on
+# keeps that request's method; the script then says which method applies (#386).
 #
 # Env: GITHUB_REPOSITORY (owner/name; default: the gh repo of this checkout).
-#      SDLC_AUTO_MERGE, SDLC_AUTO_MERGE_CONFIRMED: the repo variables. CI passes them in;
+#      SDLC_AUTO_MERGE, SDLC_AUTO_MERGE_CONFIRMED, SDLC_AUTO_MERGE_PRS, SDLC_AGENT_APP_SLUG: the
+#      repo variables. CI passes them in;
 #      in a session, when they aren't in the environment, they're read from the repo (or its
 #      organization). That needs Variables: read; a token without it gets a warning, never a
 #      silent "not opted in" (spellbound3d's App, #89).
@@ -49,7 +55,7 @@ elif [[ "${1:-}" == --setting ]]; then
   pr=""
 else
   pr="${1:-}"
-  [[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,35p' "$0" >&2; exit 2; }
+  [[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,/^# keeps that request/p' "$0" >&2; exit 2; }
 fi
 # THE RULE (see the header): the method in lower case, or empty when auto-merge is off.
 method_of() {
@@ -109,6 +115,15 @@ case "$method" in
   *) skip "SDLC_AUTO_MERGE is '$method'; use merge, squash or rebase" ;;
 esac
 
+# 5. Which PRs get it (#384). Unset or empty means all.
+prs="$(setting SDLC_AUTO_MERGE_PRS)" || skip "${unreadable/SDLC_AUTO_MERGE/SDLC_AUTO_MERGE_PRS}"
+prs="$(tr '[:upper:]' '[:lower:]' <<<"${prs:-all}")"
+case "$prs" in
+  all | agent) ;;
+  none) skip "SDLC_AUTO_MERGE_PRS is none" ;;
+  *) skip "SDLC_AUTO_MERGE_PRS is '$prs'; use all, agent or none" ;;
+esac
+
 # 1. The repo allows auto-merge and the method. A field the token can't see comes back null;
 #    then the mutation itself is the check.
 info="$(gh api "repos/$repo" --jq "[.allow_auto_merge, .$allow_field] | map(tostring) | join(\" \")")" \
@@ -122,12 +137,20 @@ owner="${repo%%/*}" name="${repo#*/}"
 pr_info="$(gh api graphql -F pr="$pr" -f owner="$owner" -f name="$name" -f query='
   query($owner: String!, $name: String!, $pr: Int!) {
     repository(owner: $owner, name: $name) {
-      pullRequest(number: $pr) { id reviewDecision baseRefName }
+      pullRequest(number: $pr) { id reviewDecision baseRefName author { login } }
     }
-  }' --jq '.data.repository.pullRequest | "\(.id) \(.reviewDecision // "NONE") \(.baseRefName)"')" \
+  }' --jq '.data.repository.pullRequest
+    | "\(.id) \(.reviewDecision // "NONE") \(.baseRefName) \(.author.login // "ghost")"')" \
   || skip "can't read the PR"
-read -r node_id decision base <<<"$pr_info"
+read -r node_id decision base author <<<"$pr_info"
 [[ -n "$node_id" && "$node_id" != null ]] || skip "can't read the PR"
+if [[ "$prs" == agent ]]; then
+  # GraphQL names an App without its [bot] suffix; REST adds it. Accept both.
+  author="${author%\[bot\]}"
+  agent="$(setting SDLC_AGENT_APP_SLUG)" || agent=""
+  [[ "$author" == github-actions || ( -n "$agent" && "$author" == "${agent%\[bot\]}" ) ]] \
+    || skip "SDLC_AUTO_MERGE_PRS is agent, and $author opened it, not the agent's App or the pipeline"
+fi
 [[ "$decision" != NONE ]] \
   || skip "$base doesn't require an approving review (solo mode), so the merge click is the only human gate"
 
@@ -185,10 +208,21 @@ upper="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
 if gh api graphql -f id="$node_id" -f method="$upper" -f query='
   mutation($id: ID!, $method: PullRequestMergeMethod!) {
     enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) {
-      pullRequest { number }
+      pullRequest { number autoMergeRequest { mergeMethod } }
     }
-  }' --silent 2>"$err"; then
-  echo "auto-merge enabled for #$pr ($method): it merges once a person approves and the checks pass"
+  }' --jq '.data[].pullRequest.autoMergeRequest.mergeMethod // ""' >"$err.out" 2>"$err"; then
+  # GitHub keeps an existing request's method when it's enabled again (#386): report what applies.
+  applied="$(cat "$err.out")"
+  rm -f "$err.out"
+  if [[ -n "$applied" && "$applied" != "$upper" ]]; then
+    applied="$(tr '[:upper:]' '[:lower:]' <<<"$applied")"
+    echo "auto-merge is on for #$pr, but as $applied, not $method: GitHub keeps the method of an" \
+      "auto-merge request that was already on. To change it, a person turns auto-merge off on the" \
+      "PR, then this script runs again (or the person turns it on with $method)." >&2
+  else
+    echo "auto-merge enabled for #$pr ($method): it merges once a person approves and the checks pass"
+  fi
 else
+  rm -f "$err.out"
   skip "GitHub refused: $(head -c 300 "$err")"
 fi

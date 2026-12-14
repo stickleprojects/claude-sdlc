@@ -14,6 +14,7 @@ import pytest
 from conftest import REPO, commit, copy_working_tree, git, hook, init_repo, run
 from sdlc.artifacts import BUG_CHAIN, CHAIN
 from sdlc.meta import Meta
+from test_check_after_review import load
 
 # Most of the suite's time. `make check` runs these only with FULL=1, which CI sets on pushes
 # to main and the release always sets; `make test` always runs them.
@@ -641,18 +642,51 @@ def test_sync_reports_missing_required_secret_and_optional_app(
     assert "half set up" not in out
 
 
-def test_sync_reports_a_half_set_up_app(consumer, framework_snapshot, tmp_path):
-    # #82: an App ID and key without the slug opens spec PRs the review then rejects.
+@pytest.mark.parametrize(
+    "secrets, variables, expect, absent",
+    [
+        # #82: an App ID and key without the slug opens spec PRs the review then rejects.
+        (
+            "SDLC_AGENT_APP_KEY",
+            "SDLC_AGENT_APP_ID",
+            "WARNING: the agent App has no SDLC_AGENT_APP_SLUG",
+            "half set up",
+        ),
+        # An ID without the key: spec-from-intent's App step runs and fails.
+        ("", "SDLC_AGENT_APP_ID SDLC_AGENT_APP_SLUG", "ERROR: the agent App is half set up", None),
+        ("", "SDLC_AGENT_APP_ID", "SDLC_AGENT_APP_KEY missing", None),
+        # A key without the ID: spec-from-intent skips the App, so the key goes unused.
+        ("SDLC_AGENT_APP_KEY", "", "WARNING: the agent App is half set up", "ERROR"),
+        # #377: the slug alone works (the review accepts the App's PRs); it's no error.
+        ("", "SDLC_AGENT_APP_SLUG", "note: only SDLC_AGENT_APP_SLUG is set", "half set up"),
+    ],
+)
+def test_sync_reports_each_half_of_the_app(
+    consumer, framework_snapshot, tmp_path, secrets, variables, expect, absent
+):
     out = sync_with_gh(
         consumer,
         framework_snapshot,
         tmp_path,
-        secrets="CLAUDE_CODE_OAUTH_TOKEN SDLC_AGENT_APP_KEY",
-        variables="SDLC_AGENT_APP_ID",
+        secrets=f"CLAUDE_CODE_OAUTH_TOKEN {secrets}".strip(),
+        variables=variables,
     ).stdout
-    assert "ERROR: the agent App is half set up" in out
-    assert "SDLC_AGENT_APP_SLUG missing" in out
+    assert expect in out
+    if absent:
+        assert absent not in out
+    assert "not set (optional): the agent App" not in out
     assert "MISSING (required)" not in out
+
+
+def test_sync_says_nothing_of_the_slug_when_the_key_cant_be_read(
+    consumer, framework_snapshot, tmp_path
+):
+    # The key might be set, so neither "slug alone" nor "half set up" can be said.
+    out = sync_with_gh(
+        consumer, framework_snapshot, tmp_path, secrets="forbidden", variables="SDLC_AGENT_APP_SLUG"
+    ).stdout
+    assert "not checked: can't read o/r's secret names" in out
+    assert "agent App" not in out
 
 
 def test_sync_is_quiet_when_everything_is_set(consumer, framework_snapshot, tmp_path):
@@ -1005,6 +1039,23 @@ def test_sync_installs_auto_merge_and_is_quiet_when_not_opted_in(
     assert "SDLC_AUTO_MERGE" not in out.stdout
     staged = git(consumer, "ls-files", "-s", ".sdlc/scripts/auto-merge.sh")
     assert staged.startswith("100755"), staged
+
+
+def test_sync_installs_the_job_that_offers_every_new_pr_to_auto_merge(
+    consumer, framework_snapshot, tmp_path
+):
+    # #384: the review workflow turns auto-merge on as each PR opens, whoever opened it.
+    sync_with_gh(consumer, framework_snapshot, tmp_path, variables=APP_VARS, **ALL_SET)
+    workflow = load(consumer / ".github/workflows/sdlc-claude-review.yml")
+    job = workflow["jobs"]["auto-merge"]
+    assert "reopened" in workflow["on"]["pull_request_target"]["types"]
+    assert "github.event.pull_request.draft == false" in job["if"]
+    assert "head.repo.full_name == github.repository" in job["if"], "never for a fork"
+    run_step = next(s for s in job["steps"] if "run" in s)
+    assert run_step["run"] == '.sdlc/scripts/auto-merge.sh "$PR"'
+    assert run_step["env"]["SDLC_AUTO_MERGE_PRS"] == "${{ vars.SDLC_AUTO_MERGE_PRS }}"
+    checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout"))
+    assert "ref" not in checkout.get("with", {}), "main's script, never the PR's"
 
 
 def test_sync_warns_when_main_no_longer_qualifies_for_auto_merge(

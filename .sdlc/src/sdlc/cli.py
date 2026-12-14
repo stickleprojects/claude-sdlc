@@ -336,7 +336,7 @@ def cmd_clauses(root: Path, name: str, ref: str | None, stage: str | None = None
         print(f"no change matching {name!r}", file=sys.stderr)
         return 1
     try:
-        found, lost = change_blocks(root, change_dir, ref, stage)
+        found, lost, lost_criteria = change_blocks(root, change_dir, ref, stage)
     except ClauseError as e:
         print(f"{change_dir}: {e}", file=sys.stderr)
         return 1
@@ -346,7 +346,18 @@ def cmd_clauses(root: Path, name: str, ref: str | None, stage: str | None = None
             f"(expected '- R<n>. <requirement>'): {line}",
             file=sys.stderr,
         )
-    output = {"change": change_dir.name, "requirements": found, "unreadable": lost}
+    for line in lost_criteria:
+        print(
+            f"{change_dir}: warning: can't read this as a criterion "
+            f"(expected '- AC<n> (R<n>): ...', or '- AC<n>a' between two others): {line}",
+            file=sys.stderr,
+        )
+    output = {
+        "change": change_dir.name,
+        "requirements": found,
+        "unreadable": lost,
+        "unreadable_criteria": lost_criteria,
+    }
     print(json.dumps(output, indent=2))
     return 0
 

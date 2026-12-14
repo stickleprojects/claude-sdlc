@@ -18,7 +18,8 @@ Numbered, testable requirements, one `- R<n>.` bullet each. The checks read only
 ## Acceptance criteria
 
 Quantifiable checks that prove each requirement, one `- AC<n> (R…):` bullet each (`- A<n>` also
-reads). The checks only read bullets in this form, not a numbered list:
+reads). One added between two others takes a lowercase letter (`- AC6a`), so the rest keep their
+numbers. The checks only read bullets in this form, not a numbered list:
 
 - AC1 (R1): <command> exits 0 and prints X.
 

@@ -73,6 +73,7 @@ main() {
   local auto_merge_settings=(
     "variable SDLC_AUTO_MERGE"
     "variable SDLC_AUTO_MERGE_CONFIRMED"
+    "variable SDLC_AUTO_MERGE_PRS"
   )
   # Optional runner (#126): every framework job runs on vars.SDLC_RUNNER when it's set, except
   # for fork PRs, which stay on GitHub-hosted runners. The jobs that run `make check` or the
@@ -324,13 +325,24 @@ main() {
       rc=0; set_in "$kind" "$name" || rc=$?
       ((rc != 1)) || out+="  MISSING (required): $kind $name. Without it these fail: $uses. Set it with .sdlc/scripts/bootstrap-github.sh."$'\n'
     done
+    local id=2 key=2 slug=2  # 0 set, 1 missing, 2 can't tell
     for line in "${app_settings[@]}"; do
       read -r kind name <<<"$line"
       rc=0; set_in "$kind" "$name" || rc=$?
+      case $name in SDLC_AGENT_APP_ID) id=$rc ;; SDLC_AGENT_APP_KEY) key=$rc ;; *) slug=$rc ;; esac
       case $rc in 0) have+=" $name" ;; 1) missing+=" $name"; ((n_missing += 1)) ;; esac
     done
-    if [[ -n "$have" && -n "$missing" ]]; then
-      out+="  ERROR: the agent App is half set up:$have set,$missing missing. Spec-from-intent or the Claude review fails until all three are set (.sdlc/docs/setup-agent-apps.md)."$'\n'
+    # Two halves (#377): spec-from-intent uses the ID and key, and skips the App when the ID is
+    # empty (so an ID without the key fails, a key without the ID is unused); the Claude review
+    # uses only the slug (allowed_bots), to accept the App's PRs. The slug alone is a working setup.
+    if ((id == 0 && key == 1)); then
+      out+="  ERROR: the agent App is half set up:$have set,$missing missing. Spec-from-intent fails until SDLC_AGENT_APP_KEY is set too (.sdlc/docs/setup-agent-apps.md)."$'\n'
+    elif ((id == 1 && key == 0)); then
+      out+="  WARNING: the agent App is half set up:$have set,$missing missing. Spec PRs open as github-actions[bot] until SDLC_AGENT_APP_ID is set too (.sdlc/docs/setup-agent-apps.md)."$'\n'
+    elif ((slug == 1)) && ((id == 0 || key == 0)); then
+      out+="  WARNING: the agent App has no SDLC_AGENT_APP_SLUG: spec PRs open as the App, and the Claude review refuses them until it's set (.sdlc/docs/setup-agent-apps.md)."$'\n'
+    elif ((slug == 0 && id == 1 && key == 1)); then
+      out+="  note: only SDLC_AGENT_APP_SLUG is set, which is enough for the Claude review to accept PRs a session opens as the App. Spec PRs still open as github-actions[bot]; set SDLC_AGENT_APP_ID and SDLC_AGENT_APP_KEY to open them as the App (.sdlc/docs/setup-agent-apps.md)."$'\n'
     elif ((n_missing == ${#app_settings[@]})); then
       out+="  not set (optional): the agent App (${missing# }). Without it, spec PRs open as github-actions[bot] and need the 'Approve and run workflows' click (.sdlc/docs/setup-agent-apps.md)."$'\n'
     fi
