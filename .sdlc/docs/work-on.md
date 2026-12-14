@@ -18,7 +18,7 @@ From anywhere in the repo, this:
 
    Name the branch to choose: `work-on.sh 0063 build/0063-garden`. A number alone is never taken as a branch name.
 2. **Makes or reopens the copy**, at `.claude/worktrees/0063` in the main checkout. Running it again for the same change reopens the same copy. A change keeps one copy through its stages: once a stage's PR has merged, the same command moves the copy on to the next stage's branch. It doesn't move the copy while that PR is open, while the copy has uncommitted files, or while it has commits that aren't on main. It never opens a copy a Claude session is running in.
-3. **Starts Claude in it**, in this terminal, through `agent-session.sh`. So the session uses the agent's GitHub identity when that is set up, and `SDLC_CHANGE` names the change. A plain `/sdlc-build` or `/sdlc-next` in that session means that change. It carries none of the calling session's identity (`GH_TOKEN`, git author, Claude's own variables).
+3. **Starts Claude in it**, in a new window titled for the change when `SDLC_TERMINAL` is set (see *In a new window*), else in this terminal, through `agent-session.sh`. So the session uses the agent's GitHub identity when that is set up, and `SDLC_CHANGE` names the change. A plain `/sdlc-build` or `/sdlc-next` in that session means that change. It carries none of the calling session's identity (`GH_TOKEN`, git author, Claude's own variables).
 
 With `--no-start`, or with no terminal (run from a Claude session's tools), it sets up the copy and prints the command that starts Claude in it.
 
@@ -39,10 +39,10 @@ The new session starts on that text at once. The text gets a header saying anoth
 
 ### In a new window
 
-A Claude session has no terminal, so `work-on.sh` run from one only prints the command. With `--new-window`, it opens a terminal window instead, and the new session starts there, the usual way:
+Set `SDLC_TERMINAL`, and `work-on.sh 0063` opens a terminal window titled for the change, with the new session in it, as `new-worktree` did (#398). `--here` starts it in this terminal instead. Without `SDLC_TERMINAL`, `--new-window` asks for a window. A Claude session has no terminal, so a window is how it hands work over:
 
 ```
-SDLC_TERMINAL='mate-terminal --title {title} --' .sdlc/scripts/work-on.sh --new-window --prompt '/sdlc-build' 0063
+SDLC_TERMINAL='mate-terminal --title {title} --' .sdlc/scripts/work-on.sh --prompt '/sdlc-build' 0063
 ```
 
 `SDLC_TERMINAL` is the command that runs a command in a new window on your machine, with `{title}` for the window's title (the change's number and name), e.g. `gnome-terminal --title {title} --` or `kitty --title {title}`. Set it in your shell profile. Without it, `--new-window` says how to set it and prints the command. The window runs `work-on.sh` again, so the same checks hold: no Claude already running in the copy, and none of the calling session's identity. The prompt goes in a file only you can read, which the window deletes as it starts. Claude starts there with `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1`, so the window keeps that title (#393).

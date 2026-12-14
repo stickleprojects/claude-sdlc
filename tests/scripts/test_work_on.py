@@ -79,6 +79,8 @@ def world(tmp_path):
                 "XDG_RUNTIME_DIR": str(tmp_path),
                 "NEXT_LINE": "",
                 "GH_PRS": "[]",
+                # A person's own setting would open windows from every test (#398).
+                "SDLC_TERMINAL": "",
             }
 
         def branch(self, name, files=None):
@@ -494,6 +496,61 @@ def test_new_window_returns_while_the_window_stays_open(world, tmp_path):
         subprocess.run(["pkill", "-f", str(term)], check=False)
     assert proc.returncode == 0, err
     assert "opened a window for 0063 garden" in out
+
+
+# --- a new window by default, once SDLC_TERMINAL says how to open one (#398) -------------------
+
+# A terminal program that counts its windows, then runs the command after `--`, as a window would.
+STUB_COUNTING_TERMINAL = """#!/usr/bin/env bash
+echo window >> "$TERM_LOG.count"
+while (($#)) && [[ "$1" != -- ]]; do shift; done
+shift
+"$@" > "$TERM_LOG.out" 2>&1
+touch "$TERM_LOG.done"
+"""
+
+
+def _counting_terminal(tmp_path):
+    term = tmp_path / "term"
+    term.write_text(STUB_COUNTING_TERMINAL)
+    term.chmod(0o755)
+    return {"SDLC_TERMINAL": f"{term} --title {{title}} --", "TERM_LOG": str(term)}
+
+
+def test_with_a_terminal_setting_a_number_alone_opens_a_window(world, tmp_path):
+    # Like new-worktree, which people used before: a new window titled for the change.
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on("0063", **_counting_terminal(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert "opened a window for 0063 garden" in result.stdout
+    _wait_for(tmp_path / "term.done")
+    # The window's own work-on starts there: it doesn't open another window.
+    assert (tmp_path / "term.count").read_text() == "window\n"
+    assert f"SDLC_CHANGE={SLUG}" in (tmp_path / "term.out").read_text()
+
+
+def test_here_starts_claude_in_this_terminal_even_with_a_terminal_setting(world, tmp_path):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on_in_a_terminal("--here", "0063", **_counting_terminal(tmp_path))
+    assert result.returncode == 0, result.stdout
+    assert "ARG 0063 garden" in world.log.read_text()
+    assert not (tmp_path / "term.count").exists(), "no window"
+
+
+def test_without_a_terminal_setting_claude_starts_in_this_terminal(world):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on_in_a_terminal("0063")
+    assert result.returncode == 0, result.stdout
+    assert "ARG 0063 garden" in world.log.read_text()
+
+
+@pytest.mark.parametrize("other", ["--new-window", "--no-start"])
+def test_here_and_another_place_together_are_bad_usage(world, other):
+    world.clone()
+    assert world.work_on("--here", other, "0063").returncode == 2
 
 
 def test_new_window_without_a_terminal_setting_says_how_and_prints_the_command(world):
