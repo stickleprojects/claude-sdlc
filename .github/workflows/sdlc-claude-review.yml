@@ -25,6 +25,11 @@
 # a person settles (.sdlc/scripts/ci-change-thread.sh). The PR that moves a repo onto this file
 # gets no run at all, since main's copy still listens to pull_request: sdlc-claude-review-
 # transition.yml marks it for a review by hand.
+#
+# The `auto-merge` job turns on GitHub's auto-merge for each PR as it opens (#384), whoever opened
+# it, through .sdlc/scripts/auto-merge.sh, which decides: SDLC_AUTO_MERGE, SDLC_AUTO_MERGE_PRS and
+# the protection it needs. It lives here, not in its own workflow, because a public repo's event
+# policy lets only this file run on pull_request_target (#352).
 name: Claude review
 # The run's head is main's, so the name says what it reviews. sdlc-check-after-review.yml,
 # request-review.sh and review-current.sh read it: keep "Claude review of #<pr> at <sha>".
@@ -32,7 +37,7 @@ run-name: "Claude review of #${{ github.event.pull_request.number }} at ${{ gith
 
 on:
   pull_request_target:
-    types: [opened, ready_for_review, labeled, synchronize]
+    types: [opened, reopened, ready_for_review, labeled, synchronize]
 
 permissions:
   contents: read
@@ -46,6 +51,7 @@ jobs:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.action != 'reopened' &&
       (github.event.action != 'labeled' || github.event.label.name == 'review') &&
       (github.event.action != 'synchronize' ||
         (vars.SDLC_AUTO_MERGE != '' && vars.SDLC_AUTO_MERGE != 'off'))
@@ -504,3 +510,41 @@ jobs:
       - name: Fetch the PR's commits
         run: git fetch --quiet --no-tags origin "+refs/pull/$PR/head:refs/remotes/pull/$PR" "$HEAD_SHA"
       - run: .sdlc/scripts/review-current.sh "$PR" "$HEAD_SHA"
+
+  # Auto-merge for every PR as it opens (#384), not only the ones a script remembers to offer:
+  # GitHub refuses once a PR is approved and green, so it has to happen now. auto-merge.sh decides
+  # (opted in, which PRs, an approval required, the review required, no CI-approval-list file) and
+  # exits 0 with its reason when it doesn't. Main's copy of the script; the PR's code isn't checked
+  # out. The agent's App enables it when there is one: a merge by the job token wouldn't start the
+  # workflows that run on a push to main.
+  auto-merge:
+    if: >-
+      contains(fromJSON('["opened", "reopened", "ready_for_review"]'), github.event.action) &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.SDLC_AUTO_MERGE != '' && vars.SDLC_AUTO_MERGE != 'off'
+    runs-on: ${{ vars.SDLC_RUNNER && !github.event.issue.pull_request && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && vars.SDLC_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Agent identity token
+        id: agent
+        if: vars.SDLC_AGENT_APP_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.SDLC_AGENT_APP_ID }}
+          private-key: ${{ secrets.SDLC_AGENT_APP_KEY }}
+      # Main, for the script. Nothing from the PR.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Turn on auto-merge
+        env:
+          GH_TOKEN: ${{ steps.agent.outputs.token || github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SDLC_AUTO_MERGE: ${{ vars.SDLC_AUTO_MERGE }}
+          SDLC_AUTO_MERGE_CONFIRMED: ${{ vars.SDLC_AUTO_MERGE_CONFIRMED }}
+          SDLC_AUTO_MERGE_PRS: ${{ vars.SDLC_AUTO_MERGE_PRS }}
+          SDLC_AGENT_APP_SLUG: ${{ vars.SDLC_AGENT_APP_SLUG }}
+        run: .sdlc/scripts/auto-merge.sh "$PR"

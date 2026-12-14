@@ -176,8 +176,10 @@ def test_usage_errors(gh):
 def test_the_workflow_follows_the_reviews_events_on_public_repos_only():
     review = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
     text = WORKFLOW.read_text()
-    types = "types: [opened, ready_for_review, labeled, synchronize]"
-    assert types in review and types in text
+    # The review job's events: `reopened` runs only the auto-merge job (#384), never a review.
+    assert "types: [opened, reopened, ready_for_review, labeled, synchronize]" in review
+    assert "github.event.action != 'reopened' &&" in review
+    assert "types: [opened, ready_for_review, labeled, synchronize]" in text
     assert "github.event.repository.private == false" in text
     assert "github.event.pull_request.head.repo.full_name == github.repository" in text
     assert "github.event.label.name == 'review'" in text

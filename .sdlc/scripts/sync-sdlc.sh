@@ -73,6 +73,7 @@ main() {
   local auto_merge_settings=(
     "variable SDLC_AUTO_MERGE"
     "variable SDLC_AUTO_MERGE_CONFIRMED"
+    "variable SDLC_AUTO_MERGE_PRS"
   )
   # Optional runner (#126): every framework job runs on vars.SDLC_RUNNER when it's set, except
   # for fork PRs, which stay on GitHub-hosted runners. The jobs that run `make check` or the

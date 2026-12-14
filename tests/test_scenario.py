@@ -14,6 +14,7 @@ import pytest
 from conftest import REPO, commit, copy_working_tree, git, hook, init_repo, run
 from sdlc.artifacts import BUG_CHAIN, CHAIN
 from sdlc.meta import Meta
+from test_check_after_review import load
 
 # Most of the suite's time. `make check` runs these only with FULL=1, which CI sets on pushes
 # to main and the release always sets; `make test` always runs them.
@@ -1038,6 +1039,23 @@ def test_sync_installs_auto_merge_and_is_quiet_when_not_opted_in(
     assert "SDLC_AUTO_MERGE" not in out.stdout
     staged = git(consumer, "ls-files", "-s", ".sdlc/scripts/auto-merge.sh")
     assert staged.startswith("100755"), staged
+
+
+def test_sync_installs_the_job_that_offers_every_new_pr_to_auto_merge(
+    consumer, framework_snapshot, tmp_path
+):
+    # #384: the review workflow turns auto-merge on as each PR opens, whoever opened it.
+    sync_with_gh(consumer, framework_snapshot, tmp_path, variables=APP_VARS, **ALL_SET)
+    workflow = load(consumer / ".github/workflows/sdlc-claude-review.yml")
+    job = workflow["jobs"]["auto-merge"]
+    assert "reopened" in workflow["on"]["pull_request_target"]["types"]
+    assert "github.event.pull_request.draft == false" in job["if"]
+    assert "head.repo.full_name == github.repository" in job["if"], "never for a fork"
+    run_step = next(s for s in job["steps"] if "run" in s)
+    assert run_step["run"] == '.sdlc/scripts/auto-merge.sh "$PR"'
+    assert run_step["env"]["SDLC_AUTO_MERGE_PRS"] == "${{ vars.SDLC_AUTO_MERGE_PRS }}"
+    checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout"))
+    assert "ref" not in checkout.get("with", {}), "main's script, never the PR's"
 
 
 def test_sync_warns_when_main_no_longer_qualifies_for_auto_merge(

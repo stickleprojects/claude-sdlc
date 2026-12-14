@@ -169,6 +169,7 @@ def test_review_current_usage():
 def test_unreviewed_pushes_are_marked_when_the_review_doesnt_run():
     workflow = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
     job = workflow[workflow.index("\n  unreviewed-push:") :]
+    job = job[: job.index("\n  auto-merge:")] if "\n  auto-merge:" in job else job
     # The exact complement of the review job's push condition: off means the review skips it.
     assert "github.event.action == 'synchronize'" in job
     assert "(vars.SDLC_AUTO_MERGE == '' || vars.SDLC_AUTO_MERGE == 'off')" in job
