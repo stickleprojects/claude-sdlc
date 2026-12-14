@@ -2,11 +2,13 @@
 # Work on a change in its own copy of the code, with a Claude session that knows which change it's
 # for (#279): starts it, continues it, or picks it up at its next stage.
 #
-# Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
+# Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window | --here] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
 #   .sdlc/scripts/work-on.sh 0063                        the change's branch, worked out
 #   .sdlc/scripts/work-on.sh 0063 build/0063-garden      that branch
 #   --no-start      set up the copy and print how to start Claude in it
-#   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389)
+#   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389): the default
+#                   when SDLC_TERMINAL is set (#398)
+#   --here          start Claude in this terminal, even when SDLC_TERMINAL is set
 #   --prompt, --prompt-file (- reads stdin): the new session starts on that text at once, as when a
 #                   session hands over work the person asked it to start
 #
@@ -17,20 +19,22 @@
 # take the fast path or be planned, a spec CI writes, a change that's done. A number alone never
 # becomes a branch name. It never opens a copy a Claude session is running in.
 #
-# Claude starts in this terminal, through agent-session.sh (the agent's identity when it's set
+# Claude starts in a new window titled for the change when SDLC_TERMINAL is set, as new-worktree did
+# (#398), else in this terminal, through agent-session.sh (the agent's identity when it's set
 # up), with SDLC_CHANGE set and none of the calling session's identity. With no terminal (run
 # from a Claude session's tools), or with --no-start, it prints the command instead.
 #
 # Exits 0 when Claude started or the copy is ready, 1 when it stops (it says why), 2 on bad usage.
 # Runs on bash 3.2 (stock macOS): no mapfile, no empty-array expansion under set -u.
-# Env: SDLC_TERMINAL (--new-window: the command that runs a command in a new window, with {title}
-#        for its title, e.g. `mate-terminal --title {title} --`; unset, it prints the command).
+# Env: SDLC_TERMINAL (the command that runs a command in a new window, with {title} for its
+#        title, e.g. `mate-terminal --title {title} --`. Set, a window is the default; unset,
+#        --new-window prints the command).
 #      SDLC_CLAUDE (agent-session.sh: the command to run instead of `claude`; the tests use it).
 #      SDLC_PROC (default /proc; the tests point it elsewhere to take the lsof path, as on macOS).
 set -euo pipefail
 
 usage() {
-  sed -n '2,11s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 stop() {
@@ -39,7 +43,7 @@ stop() {
   exit 1
 }
 
-start=1 window=0 own_prompt="" prompt_file=""
+start=1 window=0 here=0 own_prompt="" prompt_file=""
 trap '[[ -z $own_prompt ]] || rm -f -- "$own_prompt"' EXIT
 # The text from --prompt or stdin, in a file only this user can read, gone when this exits.
 prompt_from() {
@@ -54,6 +58,7 @@ while (($#)); do
   case "$1" in
     --no-start) start=0; shift ;;
     --new-window) window=1; shift ;;
+    --here) here=1; shift ;;
     --prompt)
       (($# >= 2)) || usage
       [[ -z "$prompt_file" ]] || usage
@@ -77,6 +82,9 @@ while (($#)); do
 done
 ((${#args[@]} >= 1 && ${#args[@]} <= 2)) || usage
 ((start || !window)) || usage  # --no-start and --new-window ask for opposite things
+((!here || (start && !window))) || usage  # nor do --here and either of them
+# A window by default once SDLC_TERMINAL says how to open one (#398).
+if ((start && !here)) && [[ -n "${SDLC_TERMINAL:-}" ]]; then window=1; fi
 number="${args[0]}" branch="${args[1]:-}"
 [[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
 if [[ -n "$branch" && ! "$branch" =~ ^(intent|spec|plan|build)/$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
@@ -254,7 +262,7 @@ if ((window)); then
     fi
     # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
     run='export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
-      exec "$2" --prompt "$p" "$3" "$5"; fi; exec "$2" "$3" "$5"'
+      exec "$2" --here --prompt "$p" "$3" "$5"; fi; exec "$2" --here "$3" "$5"'
     # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
     # The launch lets go of this script's output, or a caller reading it through a pipe (a Claude
     # session) would wait until the window closed (#393).
