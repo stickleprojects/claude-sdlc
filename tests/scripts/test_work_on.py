@@ -413,8 +413,8 @@ def test_commits_after_the_merged_prs_head_still_keep_the_copy_where_it_is(world
     head = git(world.copy, "rev-parse", "HEAD")
     commit(world.copy, "more, after the PR merged", {f"changes/{SLUG}/notes.md": "x\n"})
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
-    world.next_says("sdlc-build")
-    result = world.work_on("0063")
+    # Named: with the number alone, plan (still unmerged) is the change's branch, and reopens.
+    result = world.work_on("0063", f"build/{SLUG}")
     assert result.returncode == 1
     assert "isn't part of the merged PR" in result.stderr
     assert on(world.copy) == f"plan/{SLUG}"
