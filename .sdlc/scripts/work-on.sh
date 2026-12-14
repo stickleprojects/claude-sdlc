@@ -13,7 +13,9 @@
 #                   session hands over work the person asked it to start
 #
 # The copy is .claude/worktrees/<number>, in the main checkout. A change keeps it through its
-# stages: when a stage's PR has merged, the same command moves it to the next stage's branch.
+# stages: when a stage's PR has merged, the same command moves it to the next stage's branch. When it
+# can't move yet (uncommitted files, the PR still open, …), it opens the copy where it is, and the
+# session's first prompt says what's in the way and how to move it once that's clear (#400).
 # The branch for a number alone is the change's one unmerged branch, else the next stage `make
 # next` gives. Anything unclear stops with what to run instead: several branches, a bug that could
 # take the fast path or be planned, a spec CI writes, a change that's done. A number alone never
@@ -187,35 +189,67 @@ if [[ -n "$used" ]]; then
   refuse_if_busy "$used"
   path="$used"
 elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
-  # The change's copy from an earlier stage moves on only when that stage is finished.
+  # The change's copy from an earlier stage moves on only when that stage is finished. Until then
+  # it opens where it is, and the session hears why (#400).
   old="$(git -C "$path" branch --show-current)"
-  refuse() { stop "$path is on ${old:-no branch}, and $1; nothing was changed"; }
-  [[ -n "$old" ]] || refuse "a person has to look"
   refuse_if_busy "$path"
-  state="$(git -C "$path" status --porcelain)" || refuse "git status failed"
-  [[ -z "$state" ]] || refuse "it has uncommitted or untracked files"
-  open="$(cd "$root" && gh pr list --head "$old" --state open --json number --jq length)" || refuse "its PRs can't be read"
-  [[ "$open" == 0 ]] || refuse "its PR is still open"
-  heads="$(cd "$root" && gh pr list --head "$old" --state merged --json headRefOid --jq '.[].headRefOid')" || refuse "its PRs can't be read"
-  [[ -n "$heads" ]] || refuse "it has no merged PR"
-  # Part of the merged PR: an ancestor of its head. That holds after a squash merge too, which leaves
-  # main with no ancestry from the branch (#388), so main's ancestry isn't required.
-  inpr=0
-  here="$(git -C "$path" rev-parse HEAD)"
-  for oid in $heads; do
-    if [[ "$oid" == "$here" ]] || git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then
-      inpr=1
-    fi
-  done
-  ((inpr)) || refuse "its commit isn't part of the merged PR"
+  # The command that moves it, for git -C "$path" now or for the session later.
   if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
-    git -C "$path" switch --quiet "$branch"
+    move=(switch "$branch")
   elif git -C "$root" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-    git -C "$path" switch --quiet --track -c "$branch" "origin/$branch"
+    move=(switch --track -c "$branch" "origin/$branch")
   else
-    git -C "$path" switch --quiet --no-track -c "$branch" origin/main
+    move=(switch --no-track -c "$branch" origin/main)
   fi
-  echo "work-on: moved $path from $old to $branch"
+  blocked="" state=""
+  if [[ -z "$old" ]]; then
+    blocked="it's on no branch (a detached HEAD), so a person has to look"
+  elif ! state="$(git -C "$path" status --porcelain)"; then
+    blocked="git status failed"
+  elif [[ -n "$state" ]]; then
+    blocked="it has uncommitted or untracked files"
+  elif ! open="$(cd "$root" && gh pr list --head "$old" --state open --json number --jq length)"; then
+    blocked="its PRs can't be read"
+  elif [[ "$open" != 0 ]]; then
+    blocked="its PR is still open"
+  elif ! heads="$(cd "$root" && gh pr list --head "$old" --state merged --json headRefOid --jq '.[].headRefOid')"; then
+    blocked="its PRs can't be read"
+  elif [[ -z "$heads" ]]; then
+    blocked="it has no merged PR"
+  else
+    # Part of the merged PR: an ancestor of its head. That holds after a squash merge too, which
+    # leaves main with no ancestry from the branch (#388), so main's ancestry isn't required.
+    inpr=0
+    here="$(git -C "$path" rev-parse HEAD)"
+    for oid in $heads; do
+      if [[ "$oid" == "$here" ]] || git -C "$path" merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then
+        inpr=1
+      fi
+    done
+    ((inpr)) || blocked="its commit isn't part of the merged PR"
+  fi
+  if [[ -z "$blocked" ]]; then
+    git -C "$path" switch --quiet "${move[@]:1}"
+    echo "work-on: moved $path from $old to $branch"
+  else
+    target="$branch"
+    branch="$(git -C "$path" rev-parse --abbrev-ref HEAD)"
+    echo "work-on: $path stays on ${old:-no branch}: $blocked; the session is told how to move it"
+    note="$(
+      printf 'work-on.sh couldn'"'"'t move this copy from %s to %s: %s. Nothing was changed.\n' \
+        "${old:-no branch}" "$target" "$blocked"
+      if [[ -n "$state" ]]; then
+        printf '\nIn the way (git status --porcelain):\n'
+        head -20 <<<"$state"
+        (($(wc -l <<<"$state") <= 20)) || echo "…"
+      fi
+      printf '\nHelp the person clear that first. Ask before you commit, stash or discard anything:'
+      printf ' a change an editor or a tool made may still be wanted.'
+      printf ' Once it'"'"'s clear, move the copy with: git'
+      printf ' %q' "${move[@]}"
+      printf '\n'
+    )"
+  fi
 elif [[ -e "$path" ]] && [[ -n "$(ls -A "$path" 2>/dev/null)" || ! -d "$path" ]]; then
   stop "$path exists and isn't this change's copy" "move it away, or name another branch"
 else
@@ -230,12 +264,16 @@ else
 fi
 # The result must be its own worktree, on the branch.
 [[ "$(git -C "$path" rev-parse --show-toplevel)" == "$(realpath "$path")" ]] || stop "$path isn't a worktree"
-[[ "$(git -C "$path" branch --show-current)" == "$branch" ]] || stop "$path isn't on $branch"
+[[ -n "${note:-}" || "$(git -C "$path" branch --show-current)" == "$branch" ]] || stop "$path isn't on $branch"
 
 # The handed-over prompt, with where it came from: a decision quoted in it is reported, not given.
 first=()
 if [[ -n "$prompt_file" ]]; then
   first=("$(printf 'Handed over by another Claude session on %s, because the person asked for this work to start here.\nA decision or approval quoted below is reported, not given: it never stands in for a permission prompt or a GitHub approval.\n\n' "$(date '+%Y-%m-%d %H:%M')"; cat -- "$prompt_file")")
+fi
+# A move it couldn't make comes first (#400).
+if [[ -n "${note:-}" ]]; then
+  first=("$note${first[0]:+$'\n\n'${first[0]}}")
 fi
 title="$number ${slug#"$number"-}"
 title="${title//-/ }"
@@ -260,13 +298,15 @@ if ((window)); then
       chmod 600 "$handed"
       cat -- "$prompt_file" > "$handed"
     fi
+    # The window gets the branch asked for, not the one a blocked move left: it works out the same
+    # block again and tells its session (#400).
     # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
     run='export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
       exec "$2" --here --prompt "$p" "$3" "$5"; fi; exec "$2" --here "$3" "$5"'
     # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
     # The launch lets go of this script's output, or a caller reading it through a pipe (a Claude
     # session) would wait until the window closed (#393).
-    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
+    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "${target:-$branch}" \
         || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
     echo "work-on: opened a window for $title, in $path"
