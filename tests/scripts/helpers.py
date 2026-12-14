@@ -66,7 +66,8 @@ case "$1 $2" in
       # GitHub answers with the request's method: an existing request keeps its own (#386).
       m="$(cat "$D/existing-method" 2>/dev/null)"
       [[ -n "$m" ]] || m="$(grep -oE 'method=[A-Z]+' <<<"$*" | cut -d= -f2)"
-      printf '{"data":{"x":{"pullRequest":{"number":7,"autoMergeRequest":{"mergeMethod":"%s"}}}}}' "$m" | out
+      printf '{"data":{"x":{"pullRequest":{"autoMergeRequest":{"mergeMethod":"%s"}}}}}' "$m" \
+        | out
       exit 0
     fi
     out < "$D/pr.json" ;;
