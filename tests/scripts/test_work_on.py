@@ -375,3 +375,46 @@ def test_it_keeps_to_bash_3_2_which_stock_macos_has():
     for feature in ("mapfile", "readarray", "declare -A", '${first[@]}"\n'):
         assert feature not in code, feature
     assert '${first[@]+"${first[@]}"}' in code
+
+
+# --- squash merges (#388): a merged PR counts, though main has no ancestry from it -----------
+
+
+def test_a_number_skips_a_stage_whose_pr_was_squash_merged(world):
+    world.branch(f"plan/{SLUG}")
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    tip = git(world.root, "rev-parse", f"origin/plan/{SLUG}")
+    # plan's PR merged as a squash: main has its change, not its commit.
+    world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": tip}])
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert on(world.copy) == f"build/{SLUG}"
+
+
+def test_a_squash_merged_stage_moves_the_copy_on_to_the_next(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
+    head = git(world.copy, "rev-parse", "HEAD")
+    world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
+    world.next_says("sdlc-build")
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert on(world.copy) == f"build/{SLUG}"
+
+
+def test_commits_after_the_merged_prs_head_still_keep_the_copy_where_it_is(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
+    head = git(world.copy, "rev-parse", "HEAD")
+    commit(world.copy, "more, after the PR merged", {f"changes/{SLUG}/notes.md": "x\n"})
+    world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
+    # Named: with the number alone, plan (still unmerged) is the change's branch, and reopens.
+    result = world.work_on("0063", f"build/{SLUG}")
+    assert result.returncode == 1
+    assert "isn't part of the merged PR" in result.stderr
+    assert on(world.copy) == f"plan/{SLUG}"
