@@ -251,7 +251,7 @@ def test_a_finished_stage_moves_the_copy_on_to_the_next(world):
     ],
 )
 def test_an_unfinished_stage_keeps_the_copy_where_it_is_and_still_opens_it(world, prs, dirty, says):
-    # #400: the copy is the change's, not a stage's, so a move it can't make doesn't stop it opening.
+    # #400: the copy is the change's, not a stage's: a move it can't make doesn't stop it opening.
     world.clone()
     world.next_says("sdlc-plan")
     assert world.work_on("0063").returncode == 0
