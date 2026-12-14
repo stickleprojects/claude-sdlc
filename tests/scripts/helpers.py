@@ -368,7 +368,7 @@ def note(who, body, at, kind="User"):
 
 def descope_thread(*replies, first=DESCOPE, by="claude", resolved=False, resolved_by=None):
     """`resolved_by`: (login, kind) of who resolved it, GitHub's resolvedBy (#365)."""
-    nodes = [note(by, first, "2026-11-13T10:00:00Z", "Bot"), *replies]
+    nodes = [{**note(by, first, "2026-11-13T10:00:00Z", "Bot"), "databaseId": 101}, *replies]
     thread = {"isResolved": resolved or bool(resolved_by), "comments": {"nodes": nodes}}
     if resolved_by:
         thread["resolvedBy"] = {"login": resolved_by[0], "__typename": resolved_by[1]}

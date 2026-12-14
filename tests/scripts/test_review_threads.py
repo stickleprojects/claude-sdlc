@@ -94,3 +94,5 @@ def test_each_thread_says_who_resolved_it_a_person_or_a_bot(threads):
         {"author": "claude-x", "bot": True},
         None,
     ]
+    # The review lists a checked resolved descope by this id; the gate matches it (#365).
+    assert [t["id"] for t in out] == [101, 101, 101]

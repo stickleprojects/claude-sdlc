@@ -160,6 +160,12 @@ def test_the_review_rules_and_skill_use_the_lead_in_the_script_reads():
         assert "Descope: needs approval" in (REPO / path).read_text(), path
 
 
+def test_the_review_rules_write_the_checked_list_the_script_reads():
+    """#365: the gate settles a person-resolved descope only from the summary's checked list."""
+    assert "descopes-checked:" in (REPO / ".sdlc/scripts/descopes-decided.sh").read_text()
+    assert "<!-- descopes-checked: <ids> -->" in (REPO / ".sdlc/REVIEW.md").read_text()
+
+
 SESSION = (
     "**Important (product owner decides; engineer for plan amendments):** Session decisions: "
     "needs approval. Three descopes decided in the session (#218)."
@@ -372,14 +378,25 @@ def test_a_descope_a_person_resolved_is_settled_once_a_review_ran_after_its_last
     # #391: the agent replied that it tried it for real, and Kieron resolved the thread.
     agent = note("claude-sdlc-claude", "Tried for real: it works.", "2026-11-13T11:00:00Z", "Bot")
     thread = descope_thread(agent, resolved_by=PERSON)
-    result = descopes([thread], reviewed="2026-11-13T12:00:00Z")
+    result = descopes([thread], reviewed="2026-11-13T12:00:00Z", checked="55, 101")
     assert result.returncode == 0, result.stdout
     assert result.stdout.strip() == "descopes decided: resolved by @kieron, re-reviewed"
 
 
+def test_a_later_review_that_doesnt_list_a_resolved_descope_doesnt_settle_it(descopes):
+    # The PR #392 review: GitHub gives no resolve time, so a review after the last comment may
+    # still have run before the resolve. Only the review's own list shows it saw the resolve.
+    thread = descope_thread(resolved_by=PERSON)
+    for checked in ("", "55", "1010"):
+        result = descopes([thread], reviewed="2026-11-13T12:00:00Z", checked=checked)
+        assert result.returncode == 1, checked
+        assert result.stdout.startswith("@kieron resolved a descope"), checked
+
+
 def test_a_descope_a_person_resolved_before_any_re_review_waits_for_one(descopes):
     agent = note("claude-sdlc-claude", "Built.", "2026-11-13T11:00:00Z", "Bot")
-    result = descopes([descope_thread(agent, resolved_by=PERSON)], reviewed="2026-11-13T10:30:00Z")
+    thread = descope_thread(agent, resolved_by=PERSON)
+    result = descopes([thread], reviewed="2026-11-13T10:30:00Z", checked="101")
     assert result.returncode == 1
     assert result.stdout.startswith("@kieron resolved a descope (The export")
     assert "add the review label" in result.stdout

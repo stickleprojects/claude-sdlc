@@ -22,9 +22,11 @@
 #     unresolved thread as needing approval, and posts a new one when a resolved thread's work
 #     still isn't there. A thread left open needs the Approved reply.
 #   - a descope thread a person resolved (GitHub's resolvedBy is a User, never a bot or an App) is
-#     settled the same way once the Claude review has run after the thread's last comment (#365):
-#     the person built it or tried it, and the re-review checked. Plan changes, session decisions
-#     and CI changes still need a reply.
+#     settled once the latest review summary lists it in `<!-- descopes-checked: <ids> -->` (the
+#     thread's first comment ids) and came after the thread's last comment (#365): the person built
+#     or tried it, and the review saw it resolved and checked. GitHub gives no time for a resolve,
+#     so a later review alone doesn't show it saw one. Plan changes, session decisions and CI
+#     changes still need a reply.
 # Resolving alone, by the agent's App, never settles a thread. GitHub doesn't say when one was
 # resolved, so a thread resolved after the re-review also counts, the next time this runs.
 #
@@ -50,10 +52,16 @@ ci_bot="${CI_BOT:-github-actions[bot]}"
 ci_login="${ci_bot%\[bot\]}"
 
 # When the review last posted or replaced its summary (the comment with the count line).
-reviewed="$(gh api "repos/$repo/issues/$pr/comments" --paginate \
-  --jq ".[] | select(.user.login | IN($bots_json[])) | select(.body | test(\"<!--\\\\s*review-findings:\")) | .updated_at")" \
+# With it, the descope threads that review saw resolved by a person and found built (#365): GitHub
+# gives no time for a resolve, so only the review's own list shows it ran after one.
+summaries="$(gh api "repos/$repo/issues/$pr/comments" --paginate \
+  --jq ".[] | select(.user.login | IN($bots_json[])) | select(.body | test(\"<!--\\\\s*review-findings:\"))
+        | [.updated_at, (.body | capture(\"<!--\\\\s*descopes-checked:(?<ids>[0-9 ,]*)-->\").ids // \"\")] | @tsv")" \
   || { echo "descopes-decided: can't read PR #$pr's comments" >&2; exit 3; }
-reviewed="$(sort <<<"$reviewed" | tail -1)"
+latest="$(sort <<<"$summaries" | tail -1)"
+reviewed="${latest%%$'\t'*}"
+checked=" $(tr ',' ' ' <<<"${latest#*$'\t'}") "
+[[ "$latest" == *$'\t'* ]] || checked=" "
 
 # A needs-approval marker counts only where those threads put it: at the start, or right after
 # the `**Important…:**` lead-in. A finding that quotes one mid-text isn't one (#334).
@@ -64,7 +72,7 @@ query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
       nodes { isResolved resolvedBy { login __typename } comments(first: 100) { nodes {
-        author { login __typename } body createdAt } } } } } } }'
+        databaseId author { login __typename } body createdAt } } } } } } }'
 threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
   -F name="${repo#*/}" -F pr="$pr" --jq "
     .data.repository.pullRequest.reviewThreads.nodes[] | .isResolved as \$resolved
@@ -78,7 +86,7 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
     | {kind: (if \$ci then \"CI change\"
               elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
               elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
-       resolved: \$resolved, resolver: \$resolver, posted: .[0].createdAt,
+       resolved: \$resolved, resolver: \$resolver, id: .[0].databaseId, posted: .[0].createdAt,
        last: (map(.createdAt) | max),
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
        people: [.[1:][] | select(.author.__typename == \"User\")
@@ -155,7 +163,8 @@ while IFS= read -r thread; do
   resolver="$(jq -r '.resolver // ""' <<<"$thread")"
   if [[ "$kind" == descope && -n "$resolver" ]]; then
     last="$(jq -r .last <<<"$thread")"
-    if [[ -n "$reviewed" && "$reviewed" > "$last" ]]; then
+    id="$(jq -r '.id // ""' <<<"$thread")"
+    if [[ -n "$id" && "$checked" == *" $id "* && -n "$reviewed" && "$reviewed" > "$last" ]]; then
       decided+=("resolved by @$resolver, re-reviewed")
       continue
     fi
