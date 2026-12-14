@@ -81,7 +81,7 @@ The design that follows:
 
 - GitHub or a consumer needs two open PRs for one change at the same time, outside milestones.
 - A repo can't use `delete_branch_on_merge` and the merge-from-main fallback causes conflicts.
-- change.toml's `stage` and the files disagree often enough that people work round the check.
+- CI's stage-against-files check fails on 3 or more of the last 20 change PRs, or a PR merges whose only change to change.toml is its `stage`, made to get past that check.
 - A stage is added or removed (a design stage, say), which changes the files-to-stage table.
 
 ## Plan
