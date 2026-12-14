@@ -229,7 +229,7 @@ Switching modes later only means re-running `.sdlc/scripts/bootstrap-github.sh -
 <details>
 <summary><b>Optional: auto-merge after a person approves (team mode)</b></summary>
 
-**Auto-merge (optional, team mode only).** By default every PR waits for someone to click *Merge*. To have the pipeline turn on GitHub's auto-merge for the PRs it opens (the spec PR from CI, and the intent, plan, build and sync PRs from sessions), set the repo variable `SDLC_AUTO_MERGE` to `merge`, `squash` or `rebase`, then re-run `.sdlc/scripts/bootstrap-github.sh --mode team`:
+**Auto-merge (optional, team mode only).** By default every PR waits for someone to click *Merge*. To have the pipeline turn on GitHub's auto-merge for each PR as it opens (the review workflow's `auto-merge` job does it for every PR, whoever opened it, #384), set the repo variable `SDLC_AUTO_MERGE` to `merge`, `squash` or `rebase`, then re-run `.sdlc/scripts/bootstrap-github.sh --mode team`:
 
 ```sh
 gh variable set SDLC_AUTO_MERGE --body merge   # use merge if you use /sdlc-build: build.md records commit shas
@@ -238,7 +238,7 @@ gh variable set SDLC_AUTO_MERGE --body merge   # use merge if you use /sdlc-buil
 
 Bootstrap then allows auto-merge on the repo, and confirms the protection (variable `SDLC_AUTO_MERGE_CONFIRMED`). The review then runs on every push, not only when the PR opens, because a required check belongs to the latest commit. That uses more of the Claude subscription.
 
-A PR still merges only after a person approves it and every check passes. `.sdlc/scripts/auto-merge.sh` checks this on each PR and skips, with a warning, unless an approval is required, stale approvals are dismissed and the `claude-review` status is required. It never auto-merges a PR that changes a file that sets CI's rules: anything under `.github/`, `.sdlc/hooks/`, `.claude/settings.json` or `uv.lock` (`.sdlc/scripts/ci-changes.sh`, ADR 0001). A person approves those, so a person merges the PR. So **solo mode never auto-merges**: there the merge click is the only human gate. The variable is yours: syncing and bootstrap never change it. Delete it, or set it to `off`, to turn the feature off. Without the agent App, the spec PR's auto-merge is enabled by the workflow token, and GitHub doesn't run workflows for pushes made with that token, so workflows triggered by pushes to `main` won't run for that merge.
+A PR still merges only after a person approves it and every check passes. `.sdlc/scripts/auto-merge.sh` checks this on each PR and skips, with a warning, unless an approval is required, stale approvals are dismissed and the `claude-review` status is required. It never auto-merges a PR that changes a file that sets CI's rules: anything under `.github/`, `.sdlc/hooks/`, `.claude/settings.json` or `uv.lock` (`.sdlc/scripts/ci-changes.sh`, ADR 0001). A person approves those, so a person merges the PR. So **solo mode never auto-merges**: there the merge click is the only human gate. The variable is yours: syncing and bootstrap never change it. Delete it, or set it to `off`, to turn the feature off. `SDLC_AUTO_MERGE_PRS` picks which PRs it covers: `all` (the default), `agent` (only PRs the agent's App or the pipeline opened, so a person's own PR waits for their click) or `none`. Without the agent App, auto-merge is enabled by the workflow token, and GitHub doesn't run workflows for pushes made with that token, so workflows triggered by pushes to `main` won't run for that merge.
 
 </details>
 

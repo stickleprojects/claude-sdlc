@@ -19,7 +19,8 @@ def test_review_runs_on_every_push_only_with_auto_merge():
     # Each review uses subscription limits (#11). With auto-merge on, `review` is a required
     # check, and required checks belong to the head commit, so then every push needs one (#89).
     workflow = (REPO / ".github/workflows/sdlc-claude-review.yml").read_text()
-    assert "types: [opened, ready_for_review, labeled, synchronize]" in workflow
+    assert "types: [opened, reopened, ready_for_review, labeled, synchronize]" in workflow
+    assert "github.event.action != 'reopened' &&" in workflow, "reopened is for auto-merge only"
     assert "(github.event.action != 'synchronize' ||" in workflow
     assert "(vars.SDLC_AUTO_MERGE != '' && vars.SDLC_AUTO_MERGE != 'off'))" in workflow
 

@@ -81,8 +81,13 @@ esac
 MUTATION = "enablePullRequest" + "AutoMerge"
 
 
-def _pr(decision):
-    pr = {"id": "PR_kw1", "reviewDecision": decision, "baseRefName": "main"}
+def _pr(decision, author="a-person"):
+    pr = {
+        "id": "PR_kw1",
+        "reviewDecision": decision,
+        "baseRefName": "main",
+        "author": {"login": author},
+    }
     return json.dumps({"data": {"repository": {"pullRequest": pr}}})
 
 
