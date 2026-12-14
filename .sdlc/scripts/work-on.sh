@@ -214,6 +214,8 @@ if ((window)); then
   else
     read -r -a term <<<"$SDLC_TERMINAL"
     for i in "${!term[@]}"; do term[i]="${term[i]//\{title\}/$title}"; done
+    command -v -- "${term[0]}" >/dev/null \
+      || stop "SDLC_TERMINAL runs ${term[0]}, which isn't a command here" "fix SDLC_TERMINAL, or run without --new-window"
     handed=""
     if [[ -n "$prompt_file" ]]; then
       handed="$(mktemp "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/work-on-window.XXXXXX")"
@@ -223,8 +225,9 @@ if ((window)); then
     # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
     run='cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
       exec "$2" --prompt "$p" "$3" "$5"; fi; exec "$2" "$3" "$5"'
-    "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
-      </dev/null >/dev/null 2>&1 &
+    # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
+    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
+        </dev/null >/dev/null 2>&1 || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) &
     disown 2>/dev/null || true
     echo "work-on: opened a window for $title, in $path"
     exit 0
