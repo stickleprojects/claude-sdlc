@@ -292,7 +292,8 @@ def allowed_statuses(
             return {"done"}, f"its build merged ({pr}), so it must be done"
         # Not found: unmerged, or a history this can't read (a shallow clone, rebase merges).
         return {"planned", "done"}, "a small build may have merged"
-    if branch == f"build/{change_dir.name}":
+    # A milestone's own build branch (build/<slug>-m7) counts too (#395).
+    if branch and re.fullmatch(rf"build/{re.escape(change_dir.name)}(-m[0-9]+)?", branch):
         return {"planned", "done"}, "this is its build branch"
     return {"planned"}, "its build has not merged (must be planned)"
 

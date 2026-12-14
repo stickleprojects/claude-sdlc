@@ -425,6 +425,29 @@ def test_plan_gate_blocks_code_until_the_plan_is_committed(plan_repo, branch):
     assert plan_gate(plan_repo, "src/x.py").returncode == 0
 
 
+def test_plan_gate_holds_a_milestone_branch_like_its_build_branch(plan_repo):
+    # #395: build/0005-coding-standards-m7 named no change, so the gate let any code through.
+    from conftest import commit, git
+
+    git(plan_repo, "switch", "-q", "-c", "build/0003-x-m7")
+    blocked = plan_gate(plan_repo, "src/x.py")
+    assert blocked.returncode == 2 and "0003-x has no committed" in blocked.stderr
+    (plan_repo / "changes/0003-x/plan.md").write_text("# plan\n")
+    commit(plan_repo, "plan(0003-x): plan")
+    assert plan_gate(plan_repo, "src/x.py").returncode == 0
+
+
+def test_plan_gate_reads_the_branch_not_a_stale_sdlc_change(plan_repo):
+    # #395: a subagent inherited SDLC_CHANGE=0005-coding-standards-m1 in M7's copy.
+    from conftest import commit, git
+
+    git(plan_repo, "switch", "-q", "-c", "build/0003-x")
+    (plan_repo / "changes/0003-x/plan.md").write_text("# plan\n")
+    commit(plan_repo, "plan(0003-x): plan")
+    for stale in ("0003-x-m1", "0009-gone"):
+        assert plan_gate(plan_repo, "src/x.py", {"SDLC_CHANGE": stale}).returncode == 0, stale
+
+
 @pytest.mark.parametrize(
     "rel",
     [

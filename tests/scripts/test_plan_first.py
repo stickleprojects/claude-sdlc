@@ -44,6 +44,24 @@ def test_plan_first_passes_once_the_plan_is_in_the_tree(plan_tree):
     assert result.returncode == 0 and "has its plan.md" in result.stdout
 
 
+def test_plan_first_holds_a_milestone_branch_like_its_build_branch(plan_tree):
+    # #395: CI said build/0005-coding-standards-m7 "isn't a change's branch" and passed its code.
+    result = plan_first(plan_tree, "build/0003-x-m7", ["src/a.py"])
+    assert result.returncode == 1
+    assert "for 0003-x, which has no plan.md" in result.stdout
+    (plan_tree / "changes/0003-x/plan.md").write_text("# plan\n")
+    result = plan_first(plan_tree, "build/0003-x-m7", ["src/a.py"])
+    assert result.returncode == 0 and "0003-x has its plan.md" in result.stdout
+
+
+def test_plan_first_doesnt_ask_a_milestone_pr_to_mark_the_change_done(plan_tree):
+    # One milestone of several ships with it; change.toml says done only once the last merges.
+    (plan_tree / "changes/0003-x/plan.md").write_text("# plan\n")
+    (plan_tree / "changes/0003-x/change.toml").write_text(change_toml("0003-x", "open"))
+    assert plan_first(plan_tree, "build/0003-x-m2", ["src/a.py"]).returncode == 0
+    assert plan_first(plan_tree, "build/0003-x", ["src/a.py"]).returncode == 1
+
+
 @pytest.mark.parametrize(
     "files",
     [

@@ -19,7 +19,8 @@
 # the paths main's CLAUDE.md lists on a `Tooling paths:` line (space-separated; an entry ending in
 # / is a folder). With no such line, the tooling path is off and a tooling change's code fails.
 # A build PR (from build/<slug>) ships the change, so its change.toml must say done (#272), and
-# it must have one (#272 part 2).
+# it must have one (#272 part 2). A milestone's PR (build/<slug>-m<n>) is checked like a build
+# PR, except that it ships one milestone, so its change.toml needn't say done yet (#395, #396).
 set -uo pipefail
 
 branch="${1:-}"
@@ -36,6 +37,8 @@ done
 code="${code_paths[0]:-}"
 
 slug="$(grep -oE '[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*' <<<"$branch" | head -1 || true)"
+# A milestone's own branch (build/0003-x-m7) is its change's (#395), as in current-change.sh.
+[[ -n "$slug" && ! -d "changes/$slug" && "$slug" =~ ^(.+)-m[0-9]+$ ]] && slug="${BASH_REMATCH[1]}"
 if [[ -z "$slug" || ! -d "changes/$slug" ]]; then
   # build/price-decimals for changes/0007-price-decimals: without the number nothing matches,
   # and the checks below would silently pass its code (#185).
