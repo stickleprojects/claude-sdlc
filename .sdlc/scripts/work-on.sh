@@ -234,6 +234,8 @@ title="${title//-/ }"
 # --new-window (#389): a window from SDLC_TERMINAL runs this script again, with a terminal, so the
 # session starts the usual way (identity cleared, busy check, agent-session.sh). The prompt goes in a
 # file only this user can read; the window reads it and deletes it before anything else.
+# Claude Code retitles its terminal, which leaves some window managers (Marco with some themes)
+# showing an empty title bar, so in the window it keeps the title SDLC_TERMINAL gave (#393).
 if ((window)); then
   if [[ -z "${SDLC_TERMINAL:-}" ]]; then
     echo "work-on: --new-window needs SDLC_TERMINAL, the command that runs a command in a new window," >&2
@@ -251,11 +253,13 @@ if ((window)); then
       cat -- "$prompt_file" > "$handed"
     fi
     # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
-    run='cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
+    run='export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
       exec "$2" --prompt "$p" "$3" "$5"; fi; exec "$2" "$3" "$5"'
     # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
+    # The launch lets go of this script's output, or a caller reading it through a pipe (a Claude
+    # session) would wait until the window closed (#393).
     ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "$branch" \
-        </dev/null >/dev/null 2>&1 || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) &
+        || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
     echo "work-on: opened a window for $title, in $path"
     exit 0

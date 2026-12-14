@@ -43,6 +43,7 @@ STUB_SESSION = """#!/usr/bin/env bash
 { for a in "$@"; do printf 'ARG %s\\n' "$a"; done
   printf 'SDLC_CHANGE=%s GH_TOKEN=%s CLAUDECODE=%s\\n' \\
     "${SDLC_CHANGE-}" "${GH_TOKEN-unset}" "${CLAUDECODE-unset}"
+  printf 'TITLE_OFF=%s\\n' "${CLAUDE_CODE_DISABLE_TERMINAL_TITLE-unset}"
   printf 'PWD %s\\n' "$PWD"; } > "$WORK_ON_LOG"
 """
 
@@ -422,6 +423,77 @@ def test_new_window_runs_work_on_again_in_a_window_titled_for_the_change(world, 
     handed = [a for a in args if "work-on-window." in a]
     assert handed and not any(os.path.exists(h) for h in handed), "the window deletes the prompt"
     assert on(world.copy) == f"build/{SLUG}"
+
+
+# A terminal program whose window has a terminal (script(1)), so Claude starts in it.
+STUB_TTY_TERMINAL = """#!/usr/bin/env bash
+while (($#)) && [[ "$1" != -- ]]; do shift; done
+shift
+printf -v cmd '%q ' "$@"
+script -qec "$cmd" /dev/null > "$TERM_LOG.out" 2>&1
+touch "$TERM_LOG.done"
+"""
+
+
+def test_claude_in_a_new_window_keeps_the_windows_title(world, tmp_path):
+    # #393: Claude Code retitles its terminal, and Marco then shows the window with an empty title.
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    term = tmp_path / "term"
+    term.write_text(STUB_TTY_TERMINAL)
+    term.chmod(0o755)
+    log = tmp_path / "session.log"
+    result = world.work_on(
+        "--new-window",
+        "0063",
+        SDLC_TERMINAL=f"{term} --title {{title}} --",
+        TERM_LOG=str(tmp_path / "term"),
+        WORK_ON_LOG=str(log),
+        CLAUDE_CODE_DISABLE_TERMINAL_TITLE="",  # only work-on's own value counts
+    )
+    assert result.returncode == 0, result.stderr
+    _wait_for(tmp_path / "term.done")
+    assert log.exists(), (tmp_path / "term.out").read_text()
+    assert "TITLE_OFF=1" in log.read_text()
+
+
+def test_claude_in_the_persons_own_terminal_may_set_its_title(world, tmp_path):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    log = tmp_path / "session.log"
+    result = world.work_on_in_a_terminal(
+        "0063", WORK_ON_LOG=str(log), CLAUDE_CODE_DISABLE_TERMINAL_TITLE=""
+    )
+    assert result.returncode == 0, result.stdout
+    assert "TITLE_OFF=\n" in log.read_text()
+
+
+def test_new_window_returns_while_the_window_stays_open(world, tmp_path):
+    # #393: a Claude session reads work-on's output through a pipe. The launch held that pipe
+    # open while the terminal program ran, so the session waited until the window closed.
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    term = tmp_path / "term"
+    term.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    term.chmod(0o755)
+    proc = subprocess.Popen(
+        ["bash", str(SCRIPT), "--new-window", "0063"],
+        cwd=world.root,
+        env={**os.environ, **world.env, "SDLC_TERMINAL": f"{term} --"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        subprocess.run(["pkill", "-f", str(term)], check=False)
+        pytest.fail("work-on --new-window kept its output open while the window ran")
+    finally:
+        subprocess.run(["pkill", "-f", str(term)], check=False)
+    assert proc.returncode == 0, err
+    assert "opened a window for 0063 garden" in out
 
 
 def test_new_window_without_a_terminal_setting_says_how_and_prints_the_command(world):
