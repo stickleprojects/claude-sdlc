@@ -366,9 +366,13 @@ def note(who, body, at, kind="User"):
     return {"author": {"login": who, "__typename": kind}, "body": body, "createdAt": at}
 
 
-def descope_thread(*replies, first=DESCOPE, by="claude", resolved=False):
-    nodes = [note(by, first, "2026-11-13T10:00:00Z", "Bot"), *replies]
-    return {"isResolved": resolved, "comments": {"nodes": nodes}}
+def descope_thread(*replies, first=DESCOPE, by="claude", resolved=False, resolved_by=None):
+    """`resolved_by`: (login, kind) of who resolved it, GitHub's resolvedBy (#365)."""
+    nodes = [{**note(by, first, "2026-11-13T10:00:00Z", "Bot"), "databaseId": 101}, *replies]
+    thread = {"isResolved": resolved or bool(resolved_by), "comments": {"nodes": nodes}}
+    if resolved_by:
+        thread["resolvedBy"] = {"login": resolved_by[0], "__typename": resolved_by[1]}
+    return thread
 
 
 # --- sdlc-ci.yml's check job: which step a run makes (#240, #244) -------------------------------

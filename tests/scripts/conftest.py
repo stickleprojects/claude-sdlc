@@ -250,6 +250,7 @@ def descopes(tmp_path):
         reviews=(),
         head="abc1234",
         reviews_readable=True,
+        checked="",
     ):
         """`reviews`: the PR's reviews, as GitHub's REST API lists them (#318)."""
         files["pull"].write_text(json.dumps({"user": {"login": "author"}, "head": {"sha": head}}))
@@ -259,7 +260,8 @@ def descopes(tmp_path):
             files["reviews"].unlink(missing_ok=True)
         summary_comment = {
             "user": {"login": "claude[bot]"},
-            "body": "## Review\n<!-- review-findings: important=1 nit=0 -->",
+            "body": "## Review\n<!-- review-findings: important=1 nit=0 -->"
+            + (f"\n<!-- descopes-checked: {checked} -->" if checked else ""),
             "updated_at": reviewed,
         }
         files["comments"].write_text(json.dumps([summary_comment] if reviewed else []))
