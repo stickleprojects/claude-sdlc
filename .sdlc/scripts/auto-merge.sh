@@ -34,7 +34,8 @@
 #   5. SDLC_AUTO_MERGE_PRS covers the PR (#384): `all` (the default, also when unset or empty),
 #      `agent` (only PRs the agent's App, SDLC_AGENT_APP_SLUG, or the pipeline's github-actions
 #      opened) or `none`. Case doesn't matter.
-# It never merges directly.
+# It never merges directly, and never turns a request off. A PR whose auto-merge is already on
+# keeps that request's method; the script then says which method applies (#386).
 #
 # Env: GITHUB_REPOSITORY (owner/name; default: the gh repo of this checkout).
 #      SDLC_AUTO_MERGE, SDLC_AUTO_MERGE_CONFIRMED, SDLC_AUTO_MERGE_PRS, SDLC_AGENT_APP_SLUG: the
@@ -54,7 +55,7 @@ elif [[ "${1:-}" == --setting ]]; then
   pr=""
 else
   pr="${1:-}"
-  [[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,/^# It never merges directly/p' "$0" >&2; exit 2; }
+  [[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,/^# keeps that request/p' "$0" >&2; exit 2; }
 fi
 # THE RULE (see the header): the method in lower case, or empty when auto-merge is off.
 method_of() {
@@ -207,10 +208,21 @@ upper="$(tr '[:lower:]' '[:upper:]' <<<"$method")"
 if gh api graphql -f id="$node_id" -f method="$upper" -f query='
   mutation($id: ID!, $method: PullRequestMergeMethod!) {
     enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) {
-      pullRequest { number }
+      pullRequest { number autoMergeRequest { mergeMethod } }
     }
-  }' --silent 2>"$err"; then
-  echo "auto-merge enabled for #$pr ($method): it merges once a person approves and the checks pass"
+  }' --jq '.data[].pullRequest.autoMergeRequest.mergeMethod // ""' >"$err.out" 2>"$err"; then
+  # GitHub keeps an existing request's method when it's enabled again (#386): report what applies.
+  applied="$(cat "$err.out")"
+  rm -f "$err.out"
+  if [[ -n "$applied" && "$applied" != "$upper" ]]; then
+    applied="$(tr '[:upper:]' '[:lower:]' <<<"$applied")"
+    echo "auto-merge is on for #$pr, but as $applied, not $method: GitHub keeps the method of an" \
+      "auto-merge request that was already on. To change it, a person turns auto-merge off on the" \
+      "PR, then this script runs again (or the person turns it on with $method)." >&2
+  else
+    echo "auto-merge enabled for #$pr ($method): it merges once a person approves and the checks pass"
+  fi
 else
+  rm -f "$err.out"
   skip "GitHub refused: $(head -c 300 "$err")"
 fi

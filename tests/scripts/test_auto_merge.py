@@ -291,3 +291,22 @@ def test_auto_merge_reads_the_prs_setting_from_the_repo_in_a_session(auto_merge)
     (state / "var-SDLC_AUTO_MERGE_PRS").write_text(json.dumps({"value": "none"}))
     _, mutated, _ = go(SDLC_AUTO_MERGE="merge")
     assert not mutated
+
+
+def test_auto_merge_reports_the_method_github_kept_on_an_existing_request(auto_merge):
+    # #386: GitHub keeps an existing request's method when it's enabled again, so the script reports
+    # the method that applies, and only reports it: switching it is a person's (Kieron, 14 Dec).
+    state, go = auto_merge
+    (state / "existing-method").write_text("SQUASH")
+    result, mutated, calls = go(SDLC_AUTO_MERGE="merge")
+    assert result.returncode == 0 and mutated
+    assert "auto-merge enabled" not in result.stdout
+    assert "auto-merge is on for #7, but as squash, not merge" in result.stderr
+    assert "disable" not in calls.lower(), "never turns a request off itself"
+
+
+def test_auto_merge_reports_success_when_the_existing_request_has_the_same_method(auto_merge):
+    state, go = auto_merge
+    (state / "existing-method").write_text("MERGE")
+    result, _, _ = go(SDLC_AUTO_MERGE="merge")
+    assert "auto-merge enabled for #7 (merge)" in result.stdout and result.stderr == ""
