@@ -168,6 +168,19 @@ def test_its_build_branch_may_mark_it_done(repo: Path) -> None:
     assert messages(repo, branch="build/0001-a") == []
 
 
+@pytest.mark.parametrize("branch", ["build/0001-a-m7", "build/0001-a-m12"])
+def test_a_milestone_build_branch_may_mark_it_done(repo: Path, branch: str) -> None:
+    # #395: a build in milestone PRs failed validate on build/<slug>-m<n> until build.md was edited.
+    setup(
+        repo,
+        milestone(1, "draft", [("0001-a", "✅ done")], ""),
+        {"0001-a": {"intent.md": intent()}},
+    )
+    assert messages(repo, branch=branch) == []
+    [problem] = messages(repo, branch="build/0001-a-mx")
+    assert "row is done, but its build has not merged" in problem
+
+
 def test_build_md_pr_open_must_be_done(repo: Path) -> None:
     build = "# Build\n\n- **Status:** PR open (#4)\n"
     files = {"intent.md": intent(), "plan.md": "# Plan\n", "build.md": build}
