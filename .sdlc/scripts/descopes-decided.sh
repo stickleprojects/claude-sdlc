@@ -21,8 +21,12 @@
 #     resolved and the Claude review has run after the reply (#275): the re-review keeps an
 #     unresolved thread as needing approval, and posts a new one when a resolved thread's work
 #     still isn't there. A thread left open needs the Approved reply.
-# Resolving alone never settles a thread. GitHub doesn't say when one was resolved, so a thread
-# resolved after the re-review also counts, the next time this runs.
+#   - a descope thread a person resolved (GitHub's resolvedBy is a User, never a bot or an App) is
+#     settled the same way once the Claude review has run after the thread's last comment (#365):
+#     the person built it or tried it, and the re-review checked. Plan changes, session decisions
+#     and CI changes still need a reply.
+# Resolving alone, by the agent's App, never settles a thread. GitHub doesn't say when one was
+# resolved, so a thread resolved after the re-review also counts, the next time this runs.
 #
 # Exits 0 when every descope thread is decided, printing who approved each one (or that there
 # are none), 1 when one isn't (printing a reason short enough for a commit status), and 3 when
@@ -35,7 +39,7 @@
 set -uo pipefail
 
 pr="${1:-}"
-[[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,24p' "$0" >&2; exit 2; }
+[[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,29p' "$0" >&2; exit 2; }
 repo="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)}"
 [[ "$repo" == */* ]] || { echo "descopes-decided: can't tell which repo this is" >&2; exit 3; }
 bots="${REVIEW_BOT:-github-actions[bot],claude[bot]}"
@@ -59,11 +63,13 @@ query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved comments(first: 100) { nodes {
+      nodes { isResolved resolvedBy { login __typename } comments(first: 100) { nodes {
         author { login __typename } body createdAt } } } } } } }'
 threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
   -F name="${repo#*/}" -F pr="$pr" --jq "
-    .data.repository.pullRequest.reviewThreads.nodes[] | .isResolved as \$resolved | .comments.nodes
+    .data.repository.pullRequest.reviewThreads.nodes[] | .isResolved as \$resolved
+    | (if .resolvedBy.__typename == \"User\" then .resolvedBy.login else null end) as \$resolver
+    | .comments.nodes
     | select(length > 0)
     | select(.[0].body | test(\"${lead}(Descope|Plan changes|Session decisions|CI change): needs approval\"))
     | (.[0].body | test(\"${lead}CI change: needs approval\")) as \$ci
@@ -72,7 +78,8 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
     | {kind: (if \$ci then \"CI change\"
               elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
               elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
-       resolved: \$resolved, posted: .[0].createdAt,
+       resolved: \$resolved, resolver: \$resolver, posted: .[0].createdAt,
+       last: (map(.createdAt) | max),
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
        people: [.[1:][] | select(.author.__typename == \"User\")
                  | {who: .author.login, at: .createdAt,
@@ -145,8 +152,20 @@ while IFS= read -r thread; do
     exit 1
   fi
   reply="$(jq -r '.people | last | select(.) | "\(.who) \(.at)"' <<<"$thread")"
+  resolver="$(jq -r '.resolver // ""' <<<"$thread")"
+  if [[ "$kind" == descope && -n "$resolver" ]]; then
+    last="$(jq -r .last <<<"$thread")"
+    if [[ -n "$reviewed" && "$reviewed" > "$last" ]]; then
+      decided+=("resolved by @$resolver, re-reviewed")
+      continue
+    fi
+    echo "@$resolver resolved a descope ($(short "$first")): add the review label to check it"
+    exit 1
+  fi
   if [[ -z "$reply" ]]; then
-    echo "A $kind waits for a person's decision: $(short "$first"). Reply Approved: <name>, <date>, or send it back"
+    how="send it back"
+    [[ "$kind" != descope ]] || how="resolve once built"  # a person's resolve counts (#365)
+    echo "A $kind waits for a person's decision: $(short "$first"). Reply Approved: <name>, <date>, or $how"
     exit 1
   fi
   who="${reply% *}"

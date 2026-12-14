@@ -11,8 +11,10 @@
 # workflow runs this before the review, with its own token, and the review reads the file.
 #
 # Prints a JSON array, one object per thread, in the PR's order:
-#   {"path", "line", "resolved", "outdated",
+#   {"path", "line", "resolved", "outdated", "resolved_by": {"author", "bot"} or null,
 #    "first": {"author", "bot", "body"}, "replies": [{"author", "bot", "body"}, ...]}
+# resolved_by (#365): a descope thread a person resolved can settle the gate; one the agent's App
+# resolved can't (descopes-decided.sh), so the summary says it still holds the merge.
 # Bodies are cut at 600 characters. Exits 0 with the array, 2 on bad arguments, and 3 when
 # the threads can't be read (nothing on stdout).
 #
@@ -20,7 +22,7 @@
 set -uo pipefail
 
 pr="${1:-}"
-[[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,18p' "$0" >&2; exit 2; }
+[[ "$pr" =~ ^[0-9]+$ ]] || { sed -n '2,19p' "$0" >&2; exit 2; }
 repo="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)}"
 [[ "$repo" == */* ]] || { echo "review-threads: can't tell which repo this is" >&2; exit 3; }
 
@@ -28,7 +30,7 @@ query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved isOutdated path line
+      nodes { isResolved isOutdated path line resolvedBy { login __typename }
         comments(first: 50) { nodes { author { login __typename } body } } } } } } }'
 nodes="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
   -F name="${repo#*/}" -F pr="$pr" --jq '.data.repository.pullRequest.reviewThreads.nodes[]')" \
@@ -38,5 +40,7 @@ jq -s '
   def who: {author: (.author.login // "ghost"), bot: ((.author.__typename // "") != "User"),
             body: (.body[0:600])};
   map({path, line, resolved: .isResolved, outdated: .isOutdated,
+       resolved_by: (if .resolvedBy then (.resolvedBy | {author: .login,
+         bot: ((.__typename // "") != "User")}) else null end),
        first: (.comments.nodes[0] | who), replies: [.comments.nodes[1:][] | who]})
 ' <<<"$nodes" || { echo "review-threads: can't parse PR #$pr's review threads" >&2; exit 3; }
