@@ -468,6 +468,34 @@ def test_claude_in_the_persons_own_terminal_may_set_its_title(world, tmp_path):
     assert "TITLE_OFF=\n" in log.read_text()
 
 
+def test_new_window_returns_while_the_window_stays_open(world, tmp_path):
+    # #393: a Claude session reads work-on's output through a pipe. The launch held that pipe
+    # open while the terminal program ran, so the session waited until the window closed.
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    term = tmp_path / "term"
+    term.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    term.chmod(0o755)
+    proc = subprocess.Popen(
+        ["bash", str(SCRIPT), "--new-window", "0063"],
+        cwd=world.root,
+        env={**os.environ, **world.env, "SDLC_TERMINAL": f"{term} --"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        subprocess.run(["pkill", "-f", str(term)], check=False)
+        pytest.fail("work-on --new-window kept its output open while the window ran")
+    finally:
+        subprocess.run(["pkill", "-f", str(term)], check=False)
+    assert proc.returncode == 0, err
+    assert "opened a window for 0063 garden" in out
+
+
 def test_new_window_without_a_terminal_setting_says_how_and_prints_the_command(world):
     world.branch(f"build/{SLUG}")
     world.clone()
