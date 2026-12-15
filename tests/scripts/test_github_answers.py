@@ -2,8 +2,6 @@ import shutil
 
 import pytest
 
-from conftest import run
-
 from .helpers import identity
 
 # --- what GitHub can answer, and how the identity copes --------------------------------------
@@ -132,8 +130,7 @@ def file_keyed(agent_env):
     shutil.copy(env["SDLC_AGENT_KEY_FILE"], stored)
     cfg = tmp / "config/sdlc/o_r/agent.env"
     cfg.write_text(cfg.read_text() + f"SDLC_AGENT_KEY=file:{stored}\n")
-    new = tmp / "new.pem"
-    run(["openssl", "genrsa", "-out", str(new), "2048"], check=True)
+    new = tmp / "other.pem"  # a second key, a copy of the session's
     return tmp, {**env, "SDLC_AGENT_KEY_FILE": ""}, stored, new
 
 

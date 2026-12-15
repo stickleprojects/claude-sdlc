@@ -93,14 +93,33 @@ def auto_merge(tmp_path):
     return state, go
 
 
-@pytest.fixture
-def agent_env(tmp_path):
-    key = tmp_path / "app.pem"
-    run(["openssl", "genrsa", "-out", str(key), "2048"], check=True)
+@pytest.fixture(scope="session")
+def rsa_keys(tmp_path_factory):
+    """Two App keys and the first one's public half, generated once (genrsa 2048 is slow)."""
+    folder = tmp_path_factory.mktemp("keys")
+    for name in ("app", "other"):
+        run(["openssl", "genrsa", "-out", str(folder / f"{name}.pem"), "2048"], check=True)
     run(
-        ["openssl", "rsa", "-in", str(key), "-pubout", "-out", str(tmp_path / "pub.pem")],
+        [
+            "openssl",
+            "rsa",
+            "-in",
+            str(folder / "app.pem"),
+            "-pubout",
+            "-out",
+            str(folder / "pub.pem"),
+        ],
         check=True,
     )
+    return folder
+
+
+@pytest.fixture
+def agent_env(tmp_path, rsa_keys):
+    key = tmp_path / "app.pem"
+    shutil.copy(rsa_keys / "app.pem", key)
+    shutil.copy(rsa_keys / "pub.pem", tmp_path / "pub.pem")
+    shutil.copy(rsa_keys / "other.pem", tmp_path / "other.pem")
     cfg = tmp_path / "config"
     (cfg / "sdlc" / "o_r").mkdir(parents=True)
     (cfg / "sdlc" / "o_r" / "agent.env").write_text(
@@ -176,7 +195,7 @@ def request_review(tmp_path):
         trailing=(),
         wait=0,
     ):
-        # wait=0: a look that finds nothing gives up at once; one test passes wait=2 to poll for real.
+        # wait=0: a look that finds nothing gives up at once; one test passes wait=2.
         (state / "heads").write_text("\n".join(heads) + "\n")
         (state / "ref").write_text(ref)
         (state / "var-status").write_text(str(status))

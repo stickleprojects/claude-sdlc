@@ -613,7 +613,7 @@ def sync_with_gh(consumer, framework_snapshot, tmp_path, secrets="", variables="
     (fake / "gh").write_text(FAKE_GH)
     (fake / "gh").chmod(0o755)
     git(consumer, "remote", "add", "origin", "git@github.com:o/r.git")
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "changed\n"})
+    # No new framework commit: the settings report prints on every sync, even an up-to-date one.
     return run(
         ["bash", ".sdlc/scripts/sync-sdlc.sh", "main"],
         cwd=consumer,

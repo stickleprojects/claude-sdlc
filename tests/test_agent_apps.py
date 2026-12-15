@@ -77,7 +77,9 @@ def test_browser_flow_creates_and_installs_the_app(apps, monkeypatch, tmp_path):
     monkeypatch.setattr(apps, "bot_id", lambda slug: 900)
     flow = apps.Flow(identities, "stickleprojects", None)
     server = apps.ThreadingHTTPServer(("127.0.0.1", 0), apps.make_handler(flow))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         status, body, _ = _get(f"{base}/start")
@@ -257,7 +259,9 @@ def fake_api(apps, monkeypatch):
             self.wfile.write(body)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     monkeypatch.setattr(apps, "API", f"http://127.0.0.1:{server.server_address[1]}")
     yield State
     server.shutdown()
@@ -298,7 +302,9 @@ def test_good_conversion(apps, fake_api):
 
 def _serve(apps, flow):
     server = apps.ThreadingHTTPServer(("127.0.0.1", 0), apps.make_handler(flow))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}"
 
 
