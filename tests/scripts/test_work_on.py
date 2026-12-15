@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from conftest import REPO, commit, git, init_repo, run
+from conftest import REPO, clone_tree, commit, git, init_repo, run
 
 SCRIPT = REPO / ".sdlc/scripts/work-on.sh"
 SLUG = "0063-garden"
@@ -48,10 +48,9 @@ STUB_SESSION = """#!/usr/bin/env bash
 """
 
 
-@pytest.fixture
-def world(tmp_path):
-    """origin (bare) and the main checkout, cloned from it. Branches given are on origin."""
-    seed = init_repo(tmp_path / "seed")
+@pytest.fixture(scope="session")
+def _seed_template(tmp_path_factory):
+    seed = init_repo(tmp_path_factory.mktemp("seed") / "seed")
     commit(
         seed,
         "seed",
@@ -61,6 +60,13 @@ def world(tmp_path):
     (seed / ".sdlc/scripts/agent-session.sh").chmod(0o755)
     git(seed, "update-index", "--chmod=+x", ".sdlc/scripts/agent-session.sh")
     git(seed, "commit", "-q", "-m", "exec bit")
+    return seed
+
+
+@pytest.fixture
+def world(tmp_path, _seed_template):
+    """origin (bare) and the main checkout, cloned from it. Branches given are on origin."""
+    seed = clone_tree(_seed_template, tmp_path / "seed")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in (("make", FAKE_MAKE), ("gh", FAKE_GH)):
