@@ -11,7 +11,7 @@ import shutil
 
 import pytest
 
-from conftest import REPO, commit, copy_working_tree, git, hook, init_repo, run
+from conftest import REPO, clone_tree, commit, copy_working_tree, git, hook, init_repo, run
 from sdlc.artifacts import BUG_CHAIN, CHAIN
 from sdlc.meta import Meta
 from test_check_after_review import load
@@ -29,19 +29,26 @@ def sync(consumer, source, *ref):
     )
 
 
-@pytest.fixture
-def consumer(tmp_path, framework_snapshot):
-    repo = init_repo(tmp_path / "consumer")
+@pytest.fixture(scope="session")
+def _consumer_template(_framework_template, tmp_path_factory):
+    """Built once per run: a consumer synced from the framework template. Never handed out."""
+    repo = init_repo(tmp_path_factory.mktemp("template") / "consumer")
     shutil.copy(FIXTURE / "Makefile", repo / "Makefile")
     (repo / ".sdlc" / "scripts").mkdir(parents=True)
     shutil.copy(
         REPO / ".sdlc" / "scripts" / "sync-sdlc.sh", repo / ".sdlc" / "scripts" / "sync-sdlc.sh"
     )
     commit(repo, "chore: consumer skeleton")
-    result = sync(repo, framework_snapshot)
+    result = sync(repo, _framework_template)
     assert result.returncode == 0, result.stdout + result.stderr
     commit(repo, "chore: sync pipeline")
     return repo
+
+
+@pytest.fixture
+def consumer(tmp_path, _consumer_template):
+    """A fresh copy of the synced consumer (the source is a separate `framework_snapshot`)."""
+    return clone_tree(_consumer_template, tmp_path / "consumer")
 
 
 def artifact(sections):

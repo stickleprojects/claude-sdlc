@@ -66,11 +66,23 @@ def copy_working_tree(snap: Path) -> None:
             dst.chmod(0o755 if rel in executable else 0o644)
 
 
-@pytest.fixture
-def framework_snapshot(tmp_path):
-    """A git repo holding the framework's current working tree, tagged v0.0.1."""
-    snap = init_repo(tmp_path / "framework")
+def clone_tree(template: Path, dest: Path) -> Path:
+    """A private copy of a prepared repo: same files, modes and history, no shared writes."""
+    shutil.copytree(template, dest, symlinks=True)
+    return dest
+
+
+@pytest.fixture(scope="session")
+def _framework_template(tmp_path_factory):
+    """Built once per run: a git repo holding the working tree, tagged v0.0.1. Never handed out."""
+    snap = init_repo(tmp_path_factory.mktemp("template") / "framework")
     copy_working_tree(snap)
     commit(snap, "snapshot")
     git(snap, "tag", "v0.0.1")
     return snap
+
+
+@pytest.fixture
+def framework_snapshot(tmp_path, _framework_template):
+    """A git repo holding the framework's current working tree, tagged v0.0.1 (a fresh copy)."""
+    return clone_tree(_framework_template, tmp_path / "framework")
