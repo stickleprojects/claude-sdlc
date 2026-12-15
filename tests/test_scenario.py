@@ -165,24 +165,25 @@ def synced_with(consumer, framework_snapshot, files):
     commit(consumer, "chore: sync")
 
 
-def test_sync_takes_new_version_of_files_unchanged_locally(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 9", "new 9")})
+def test_sync_takes_new_versions_and_merges_beside_local_edits(consumer, framework_snapshot):
+    """One base sync and one second sync carry two files: REVIEW.md is unchanged locally and takes
+    the framework's new version silently; overrides.md has a local edit and a framework edit to
+    different lines, so the two merge."""
+    unedited, edited = ".sdlc/REVIEW.md", ".sdlc/docs/overrides.md"
+    synced_with(consumer, framework_snapshot, {unedited: LINES, edited: LINES})
+    commit(consumer, "chore: local tweak", {edited: LINES.replace("line 2", "mine 2")})
+    commit(
+        framework_snapshot,
+        "fix: change",
+        {unedited: LINES.replace("line 9", "new 9"), edited: LINES.replace("line 9", "new 9")},
+    )
     result = sync(consumer, framework_snapshot, "main")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "new 9" in (consumer / ".sdlc/REVIEW.md").read_text()
-    assert "kept your local changes" not in result.stdout
-
-
-def test_sync_keeps_local_edits_and_merges_framework_changes(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": LINES.replace("line 2", "mine 2")})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 9", "new 9")})
-    result = sync(consumer, framework_snapshot, "main")
-    assert result.returncode == 0, result.stdout + result.stderr
-    text = (consumer / ".sdlc/REVIEW.md").read_text()
+    assert "new 9" in (consumer / unedited).read_text()
+    text = (consumer / edited).read_text()
     assert "mine 2" in text and "new 9" in text
-    assert "kept your local changes" in result.stdout and ".sdlc/REVIEW.md" in result.stdout
+    kept = result.stdout.split("kept your local changes")[1].splitlines()
+    assert f"  {edited}" in kept and f"  {unedited}" not in kept
 
 
 def test_sync_keeps_local_edits_the_framework_did_not_change(consumer, framework_snapshot):
@@ -196,33 +197,33 @@ def test_sync_keeps_local_edits_the_framework_did_not_change(consumer, framework
 
 
 def test_sync_conflict_keeps_both_sides_and_fails(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": LINES.replace("line 5", "mine 5")})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 5", "new 5")})
+    """A text clash gets conflict markers; a binary one is left alone with the framework's version
+    beside it as .sdlc-new. Both fail the sync with exit 1 and leave the rest of it staged."""
+    text_file, binary_file = ".sdlc/REVIEW.md", ".sdlc/docs/overrides.md"
+    synced_with(consumer, framework_snapshot, {text_file: LINES, binary_file: "\x00base\n"})
+    commit(
+        consumer,
+        "chore: local tweak",
+        {text_file: LINES.replace("line 5", "mine 5"), binary_file: "\x00mine\n"},
+    )
+    commit(
+        framework_snapshot,
+        "fix: change",
+        {text_file: LINES.replace("line 5", "new 5"), binary_file: "\x00new\n"},
+    )
     result = sync(consumer, framework_snapshot, "main")
     assert result.returncode == 1
-    assert "CONFLICT" in result.stderr and ".sdlc/REVIEW.md" in result.stderr
-    text = (consumer / ".sdlc/REVIEW.md").read_text()
+    assert "CONFLICT" in result.stderr and text_file in result.stderr
+    text = (consumer / text_file).read_text()
     assert "<<<<<<< yours" in text and "mine 5" in text and "new 5" in text
     staged = git(consumer, "diff", "--cached", "--name-only").split()
-    assert ".sdlc/REVIEW.md" not in staged, "a conflicted file stays unstaged"
+    assert text_file not in staged, "a conflicted file stays unstaged"
     assert ".sdlc/version" in staged, "the rest of the sync is staged"
 
-
-def test_sync_unmergeable_file_is_left_alone_with_new_version_beside_it(
-    consumer, framework_snapshot
-):
-    binary = "\x00base\n"
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": binary})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": "\x00mine\n"})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "\x00new\n"})
-    result = sync(consumer, framework_snapshot, "main")
-    assert result.returncode == 1
-    assert (consumer / ".sdlc/REVIEW.md").read_text() == "\x00mine\n", "local file untouched"
-    assert (consumer / ".sdlc/REVIEW.md.sdlc-new").read_text() == "\x00new\n"
-    assert ".sdlc/REVIEW.md.sdlc-new" in result.stderr and "by hand" in result.stderr
-    staged = git(consumer, "diff", "--cached", "--name-only").split()
-    assert ".sdlc/REVIEW.md.sdlc-new" not in staged and ".sdlc/REVIEW.md" not in staged
+    assert (consumer / binary_file).read_text() == "\x00mine\n", "local file untouched"
+    assert (consumer / f"{binary_file}.sdlc-new").read_text() == "\x00new\n"
+    assert f"{binary_file}.sdlc-new" in result.stderr and "by hand" in result.stderr
+    assert f"{binary_file}.sdlc-new" not in staged and binary_file not in staged
 
 
 def test_first_sync_never_overwrites_a_file_the_consumer_has(tmp_path, framework_snapshot):
