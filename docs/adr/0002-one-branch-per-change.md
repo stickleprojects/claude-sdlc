@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed (#401). Kieron made the four decisions below on 15 Dec 2026, and suggested change.toml for the stage the same day. This ADR records them and the design that follows from them, for him to accept.
+accepted (Kieron, 2026-12-15, by merging #403). Kieron made the four decisions below on 15 Dec 2026, and suggested change.toml for the stage the same day. This ADR records them and the design that follows from them.
 
 ## Context
 

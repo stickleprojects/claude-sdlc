@@ -3,12 +3,15 @@
     number = "0058"
     slug = "0058-working-lift"
     title = "The working lift and stacked floors"
+    stage = "build"
     status = "done"
     pr = "#282"
 
 `number` and `slug` repeat the folder name and `title` repeats the intent's (or bug's) heading,
 so a mislaid file says where it belongs. `status` is open, done (merged, not deployed) or
-withdrawn; `pr`, optional, is the PR that shipped the change. `make validate` holds the file to
+withdrawn; `pr`, optional, is the PR that shipped the change. `stage` (ADR 0002, optional during the
+transition) is the last stage that has merged or that the branch's PR delivers: intent or bug,
+spec, plan or build (sdlc.stages). `make validate` holds the file to
 its folder, and check-plan-first.sh holds a build PR to `done`. It is a file of its own because
 editing intent.md, bug.md or spec.md trips the gate title check and the out-of-date check.
 Every change folder has one: `make validate` fails on a folder without it (#272 part 2).
@@ -24,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sdlc.artifacts import COMMENT_RE, Problem
+from sdlc.stages import BUILD, STAGES, from_folder, has_artifact
 
 META = "change.toml"
 OPEN, DONE, WITHDRAWN = "open", "done", "withdrawn"
@@ -46,9 +50,11 @@ class Meta:
     title: str
     status: str
     pr: str | None = None
+    stage: str | None = None
 
     def render(self) -> str:
-        pairs = [(key, getattr(self, key)) for key in (*REQUIRED, "pr")]
+        keys = ("number", "slug", "title", "stage", "status", "pr")
+        pairs = [(key, getattr(self, key)) for key in keys]
         # A JSON string is also a TOML basic string.
         return "".join(
             f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in pairs if value
@@ -60,7 +66,7 @@ def parse(text: str) -> Meta:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise MetaError(f"isn't valid TOML: {e}") from e
-    if extra := sorted(set(data) - {*REQUIRED, "pr"}):
+    if extra := sorted(set(data) - {*REQUIRED, "pr", "stage"}):
         raise MetaError(f"has unknown keys: {', '.join(extra)}")
     bad = [k for k in REQUIRED if not isinstance(data.get(k), str) or not data[k].strip()]
     if bad:
@@ -70,6 +76,9 @@ def parse(text: str) -> Meta:
     pr = data.get("pr")
     if pr is not None and not (isinstance(pr, str) and PR_RE.match(pr)):
         raise MetaError(f'pr {pr!r} is not a PR number like "#12"')
+    stage = data.get("stage")
+    if stage is not None and stage not in STAGES:
+        raise MetaError(f"stage {stage!r} is not one of {', '.join(STAGES)}")
     return Meta(**data)
 
 
@@ -118,10 +127,11 @@ def withdrawal(change_dir: Path) -> str | None:
 
 
 def expected(change_dir: Path, status: str, pr: str | None = None) -> Meta:
-    """What the folder's change.toml should say, given its status."""
+    """What the folder's change.toml should say, given its status. Its stage comes from its
+    files (sdlc.stages.from_names): done is build."""
     number, _, name = change_dir.name.partition("-")
     title = heading_title(change_dir) or name.replace("-", " ") or change_dir.name
-    return Meta(number, change_dir.name, title, status, pr)
+    return Meta(number, change_dir.name, title, status, pr, from_folder(change_dir, status))
 
 
 FIX = "run `make sync-changes CHANGE={} FIX=1`"
@@ -163,4 +173,13 @@ def check_meta(dirs: Collection[Path]) -> list[Problem]:
             )
         if meta.status == WITHDRAWN and not gone:
             problems.append(Problem(path, "status is withdrawn, but there's no Withdrawn: line"))
+        if meta.stage:
+            names = {p.name for p in change_dir.iterdir()}
+            if not has_artifact(names, meta.stage):
+                need = "plan.md (or bug.md and spec.md)" if meta.stage == BUILD else ""
+                why = f"stage is {meta.stage}, but there's no {need or meta.stage + '.md'}"
+                problems.append(Problem(path, f"{why}: {fix}"))
+            if meta.status == DONE and meta.stage != BUILD:
+                why = f"status is done, but stage is {meta.stage}"
+                problems.append(Problem(path, f"{why}: {fix}"))
     return problems

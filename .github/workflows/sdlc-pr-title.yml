@@ -3,6 +3,8 @@
 # changes a gate artifact (intent, bug, spec or plan) must also say so in its type (#46).
 # The same job holds "no code before the plan" (#44): a change's branch that changes code needs
 # its plan.md, which the plan-gate hook alone can't guarantee.
+# And it checks that a change's PR sets change.toml's stage to the one its files deliver
+# (ADR 0002, #401).
 name: PR title
 
 on:
@@ -47,6 +49,15 @@ jobs:
           git show "$BASE_SHA:CLAUDE.md" > "$RUNNER_TEMP/base-claude.md" 2>/dev/null || : > "$RUNNER_TEMP/base-claude.md"
           SDLC_CLAUDE_MD="$RUNNER_TEMP/base-claude.md" \
             .sdlc/scripts/check-plan-first.sh "$HEAD_REF" < "$RUNNER_TEMP/files.txt"
+      # change.toml's stage is the one the PR's files deliver (ADR 0002, #401). Main's commit
+      # gives the stage already merged, for a PR that only edits an earlier artifact.
+      - name: change.toml says the stage the PR delivers
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE_SHA"
+          .sdlc/scripts/check-stage.sh "$HEAD_REF" "$BASE_SHA" < "$RUNNER_TEMP/files.txt"
       # A bug's failing tests come first (#339, #340): on a fast-path bug PR, a test(<slug>)
       # commit before the first one that changes code, or the PR body's `## Tests not committed
       # first` section. The checkout has no branch history, so the commits come from the API,
