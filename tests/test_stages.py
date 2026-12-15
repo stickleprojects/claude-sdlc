@@ -81,7 +81,7 @@ def test_the_files_give_the_stage(paths, tree, want) -> None:
         ({"intent.md", "spec.md"}, "open", SPEC),
         ({"bug.md", "spec.md"}, "open", SPEC),
         (PLANNED, "open", PLAN),
-        (PLANNED | {"build.md"}, "open", BUILD),  # a milestone merged
+        (PLANNED | {"build.md"}, "open", PLAN),  # as from_files reads build.md (PR #404)
         (PLANNED, "done", BUILD),
         (FAST, "done", BUILD),
         ({"intent.md", "plan.md"}, "withdrawn", PLAN),
@@ -299,3 +299,38 @@ def test_base_stage_reads_mains_change_toml_then_its_files(tmp_path, monkeypatch
     assert base_stage("HEAD", SLUG) == SPEC  # unreadable: the files again
     assert base_stage("HEAD", "0009-new") is None  # a change main hasn't seen
     assert base_stage(None, SLUG) is None
+
+
+def test_the_sweep_agrees_with_ci_about_build_md(tmp_path) -> None:
+    # PR #404 review: the sweep wrote build for a folder with plan.md and build.md, while CI reads a
+    # PR that adds only build.md as plan, so that PR failed its own check after FIX=1.
+    root = init_repo(tmp_path / "r")
+    files = {
+        f"{C}{n}": "# Intent: A title\n" for n in ("intent.md", "spec.md", "plan.md", "build.md")
+    }
+    meta = Meta("0007", SLUG, "A title", "open", None, PLAN).render()
+    commit(root, "x", files | {f"{C}{META}": meta})
+    assert main(["--root", str(root), "sync-changes", "--fix"]) == 0
+    assert read(root / C).stage == PLAN
+    [v] = check(SLUG, SLUG, [f"{C}build.md"], PLANNED | {"build.md"}, (PLAN, "open"), PLAN)
+    assert v.level == "ok"
+
+
+def test_the_sweep_keeps_a_later_stage_the_folder_holds(tmp_path) -> None:
+    # A merged milestone (code and build.md) is at build; the files alone say plan.
+    root = init_repo(tmp_path / "r")
+    files = {
+        f"{C}{n}": "# Intent: A title\n" for n in ("intent.md", "spec.md", "plan.md", "build.md")
+    }
+    commit(
+        root,
+        "x",
+        files | {f"{C}{META}": Meta("0007", SLUG, "A title", "open", None, BUILD).render()},
+    )
+    assert main(["--root", str(root), "sync-changes", "--fix"]) == 0
+    assert read(root / C).stage == BUILD
+    # A stage the folder doesn't hold isn't kept: validate reports it, and the sweep corrects it.
+    (root / C / "plan.md").unlink()
+    (root / C / "build.md").unlink()
+    assert main(["--root", str(root), "sync-changes", "--fix"]) == 0
+    assert read(root / C).stage == SPEC

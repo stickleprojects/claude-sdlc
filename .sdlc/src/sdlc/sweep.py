@@ -15,6 +15,7 @@ from pathlib import Path
 from sdlc.artifacts import change_dirs
 from sdlc.meta import DONE, META, OPEN, WITHDRAWN, Meta, MetaError, expected, read, withdrawn
 from sdlc.routing import extract, finished, git, main_ref, was_done
+from sdlc.stages import has_artifact, later
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ def _sweep_one(root: Path, d: Path, base: Path | None, ref: str | None) -> list[
                     )
                 )
     keep = mine.pr if mine else None
-    new = expected(d, status, (keep or pr) if status == DONE else keep)
+    new = keep_later(d, expected(d, status, (keep or pr) if status == DONE else keep), mine)
     if new != old:
         return [Finding(slug, _describe(old, new), new), *notes]
     return notes
@@ -109,8 +110,19 @@ def set_status(d: Path, status: str, pr: str | None) -> Meta:
         old = read(d)
     except MetaError:
         old = None
-    new = expected(d, status, pr or (old.pr if old and old.slug == d.name else None))
+    mine = old if old and old.slug == d.name else None
+    new = keep_later(d, expected(d, status, pr or (mine.pr if mine else None)), mine)
     return replace(new, pr=None) if status == OPEN else new
+
+
+def keep_later(d: Path, new: Meta, old: Meta | None) -> Meta:
+    """The files can't tell a merged milestone (code, build.md) from a build.md on its own, so a
+    later stage change.toml already says stays, as long as the folder holds it."""
+    if old is None or old.stage is None or new.stage is None:
+        return new
+    if not has_artifact({p.name for p in d.iterdir()}, old.stage):
+        return new
+    return replace(new, stage=later(new.stage, old.stage))
 
 
 def write(d: Path, meta: Meta) -> None:

@@ -64,7 +64,7 @@ make sync-changes FIX=1                               # correct the working tree
 make sync-changes CHANGE=0017 STATUS=done PR=12 FIX=1 # set one by hand
 ```
 
-It compares with `origin/main`, never commits, and exits 1 while anything is left wrong. It sets `stage` from the folder's files: the latest artifact there, or `build` once the change is done or has a build.md beside its plan. Review what it wrote and open a PR. It never turns `done` back to `open`, and leaves a reopened change open: it lists those as `decide`. It needs full history: in a shallow clone it won't guess a missing file's status.
+It compares with `origin/main`, never commits, and exits 1 while anything is left wrong. It sets `stage` from the folder's files: the latest artifact there (build.md counts as the plan, as CI reads it), or `build` once the change is done. It keeps a later stage that change.toml already says while the folder holds it, since a merged milestone's folder looks like its plan's. Review what it wrote and open a PR. It never turns `done` back to `open`, and leaves a reopened change open: it lists those as `decide`. It needs full history: in a shallow clone it won't guess a missing file's status.
 
 ## Limits
 

@@ -82,8 +82,10 @@ def from_files(slug: str, paths: Iterable[str], tree: Collection[str]) -> FileSt
 
 
 def from_names(names: Collection[str], status: str | None) -> str | None:
-    """The stage a change folder has reached, from the names of its files and its status."""
-    if status == "done" or {"build.md", "plan.md"} <= set(names):
+    """The stage a change folder's files show, given its status. build.md counts as the plan, as
+    from_files reads it: a merged milestone looks the same, so the sweep keeps a later stage
+    that change.toml already says (sweep.keep_later)."""
+    if status == "done":
         return BUILD
     for stage in (PLAN, SPEC, BUG, INTENT):
         if ARTIFACT[stage] in names:
