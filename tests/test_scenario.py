@@ -266,7 +266,18 @@ def test_change_file_in_consumer(consumer):
     assert make(consumer, "sync-changes").returncode != 0
     assert make(consumer, "sync-changes", "FIX=1").returncode == 0
     assert 'title = "Browse the catalogue"' in (change / "change.toml").read_text()
+    assert 'stage = "intent"' in (change / "change.toml").read_text()
     assert make(consumer, "validate").returncode == 0
+    # CI's stage check (ADR 0002), as the consumer's pr-title job runs it on the intent PR.
+    files = "changes/0001-browse/intent.md\nchanges/0001-browse/change.toml\n"
+    stage = run(["bash", ".sdlc/scripts/check-stage.sh", "0001-browse"], cwd=consumer, input=files)
+    assert stage.returncode == 0 and "0001-browse is at intent" in stage.stdout, stage.stdout
+    spec = run(
+        ["bash", ".sdlc/scripts/check-stage.sh", "0001-browse"],
+        cwd=consumer,
+        input="changes/0001-browse/spec.md\n",
+    )
+    assert spec.returncode == 1 and "the PR's files say spec" in spec.stdout
     args = ("CHANGE=0001", "STATUS=done", "PR=12")
     assert make(consumer, "sync-changes", *args, "FIX=1").returncode == 0
     assert 'pr = "#12"' in (change / "change.toml").read_text()

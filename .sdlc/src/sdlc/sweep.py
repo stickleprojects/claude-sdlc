@@ -30,7 +30,7 @@ class Finding:
 def _describe(old: Meta | None, new: Meta) -> str:
     if old is None:
         return f"no {META}: status {new.status}" + (f" ({new.pr})" if new.pr else "")
-    fields = ("number", "slug", "title", "status", "pr")
+    fields = ("number", "slug", "title", "stage", "status", "pr")
     keys = [k for k in fields if getattr(old, k) != getattr(new, k)]
     return "; ".join(f"{k}: {getattr(old, k)!r} -> {getattr(new, k)!r}" for k in keys)
 

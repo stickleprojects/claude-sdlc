@@ -13,8 +13,8 @@ from sdlc.sweep import sweep
 SLUG = "0001-x"
 
 
-def toml(slug=SLUG, title="A title", status="open", pr=None):
-    return Meta(slug[:4], slug, title, status, pr).render()
+def toml(slug=SLUG, title="A title", status="open", pr=None, stage=None):
+    return Meta(slug[:4], slug, title, status, pr, stage).render()
 
 
 def files(status: str | None = "open", slug=SLUG, upto="plan", **kw) -> dict[str, str]:
@@ -23,7 +23,8 @@ def files(status: str | None = "open", slug=SLUG, upto="plan", **kw) -> dict[str
     if upto == "plan":
         out |= {base + "spec.md": "# S\n", base + "plan.md": "# P\n"}
     if status:
-        out[base + META] = toml(slug, status=status, **kw)
+        stage = "build" if status == "done" else upto  # what the sweep reads from the files
+        out[base + META] = toml(slug, status=status, **{"stage": stage, **kw})
     return out
 
 
@@ -51,7 +52,8 @@ def test_render_round_trips_quotes_and_unicode() -> None:
     [
         ("status = ", "TOML"),
         (toml().replace("open", "finished"), "status"),
-        (toml() + 'stage = "x"\n', "unknown keys: stage"),
+        (toml() + 'phase = "x"\n', "unknown keys: phase"),
+        (toml() + 'stage = "x"\n', "stage 'x' is not one of"),
         (toml().replace('number = "0001"\n', ""), "number"),
         (toml().replace('"0001"', "1"), "number"),
         (toml(pr="12"), "PR number"),
@@ -95,7 +97,7 @@ def test_sweep_fills_in_a_repo_with_no_files(repo) -> None:
     assert main(["--root", str(repo), "sync-changes"]) == 1
     assert not list(repo.glob(f"changes/*/{META}")), "the report writes nothing"
     assert main(["--root", str(repo), "sync-changes", "--fix"]) == 0
-    assert read(repo / "changes" / SLUG) == Meta("0001", SLUG, "A title", "done", "#12")
+    assert read(repo / "changes" / SLUG) == Meta("0001", SLUG, "A title", "done", "#12", "build")
     assert read(repo / "changes/0002-y").status == "open"
     assert sweep(repo) == []
 
@@ -142,7 +144,7 @@ def test_a_build_branch_marked_done_is_not_done_until_it_merges(repo) -> None:
 def test_a_mislaid_file_doesnt_bring_its_status(repo) -> None:
     commit(repo, "x", files(None) | {f"changes/{SLUG}/{META}": toml("0009-z", status="done")})
     assert main(["--root", str(repo), "sync-changes", "--fix"]) == 0
-    assert read(repo / "changes" / SLUG) == Meta("0001", SLUG, "A title", "open")
+    assert read(repo / "changes" / SLUG) == Meta("0001", SLUG, "A title", "open", stage="plan")
 
 
 def test_withdrawing(repo) -> None:
