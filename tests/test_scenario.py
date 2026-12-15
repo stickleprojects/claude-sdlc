@@ -11,7 +11,7 @@ import shutil
 
 import pytest
 
-from conftest import REPO, commit, copy_working_tree, git, hook, init_repo, run
+from conftest import REPO, clone_tree, commit, copy_working_tree, git, hook, init_repo, run
 from sdlc.artifacts import BUG_CHAIN, CHAIN
 from sdlc.meta import Meta
 from test_check_after_review import load
@@ -29,19 +29,26 @@ def sync(consumer, source, *ref):
     )
 
 
-@pytest.fixture
-def consumer(tmp_path, framework_snapshot):
-    repo = init_repo(tmp_path / "consumer")
+@pytest.fixture(scope="session")
+def _consumer_template(_framework_template, tmp_path_factory):
+    """Built once per run: a consumer synced from the framework template. Never handed out."""
+    repo = init_repo(tmp_path_factory.mktemp("template") / "consumer")
     shutil.copy(FIXTURE / "Makefile", repo / "Makefile")
     (repo / ".sdlc" / "scripts").mkdir(parents=True)
     shutil.copy(
         REPO / ".sdlc" / "scripts" / "sync-sdlc.sh", repo / ".sdlc" / "scripts" / "sync-sdlc.sh"
     )
     commit(repo, "chore: consumer skeleton")
-    result = sync(repo, framework_snapshot)
+    result = sync(repo, _framework_template)
     assert result.returncode == 0, result.stdout + result.stderr
     commit(repo, "chore: sync pipeline")
     return repo
+
+
+@pytest.fixture
+def consumer(tmp_path, _consumer_template):
+    """A fresh copy of the synced consumer (the source is a separate `framework_snapshot`)."""
+    return clone_tree(_consumer_template, tmp_path / "consumer")
 
 
 def artifact(sections):
@@ -158,24 +165,25 @@ def synced_with(consumer, framework_snapshot, files):
     commit(consumer, "chore: sync")
 
 
-def test_sync_takes_new_version_of_files_unchanged_locally(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 9", "new 9")})
+def test_sync_takes_new_versions_and_merges_beside_local_edits(consumer, framework_snapshot):
+    """One base sync and one second sync carry two files: REVIEW.md is unchanged locally and takes
+    the framework's new version silently; overrides.md has a local edit and a framework edit to
+    different lines, so the two merge."""
+    unedited, edited = ".sdlc/REVIEW.md", ".sdlc/docs/overrides.md"
+    synced_with(consumer, framework_snapshot, {unedited: LINES, edited: LINES})
+    commit(consumer, "chore: local tweak", {edited: LINES.replace("line 2", "mine 2")})
+    commit(
+        framework_snapshot,
+        "fix: change",
+        {unedited: LINES.replace("line 9", "new 9"), edited: LINES.replace("line 9", "new 9")},
+    )
     result = sync(consumer, framework_snapshot, "main")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "new 9" in (consumer / ".sdlc/REVIEW.md").read_text()
-    assert "kept your local changes" not in result.stdout
-
-
-def test_sync_keeps_local_edits_and_merges_framework_changes(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": LINES.replace("line 2", "mine 2")})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 9", "new 9")})
-    result = sync(consumer, framework_snapshot, "main")
-    assert result.returncode == 0, result.stdout + result.stderr
-    text = (consumer / ".sdlc/REVIEW.md").read_text()
+    assert "new 9" in (consumer / unedited).read_text()
+    text = (consumer / edited).read_text()
     assert "mine 2" in text and "new 9" in text
-    assert "kept your local changes" in result.stdout and ".sdlc/REVIEW.md" in result.stdout
+    kept = result.stdout.split("kept your local changes")[1].splitlines()
+    assert f"  {edited}" in kept and f"  {unedited}" not in kept
 
 
 def test_sync_keeps_local_edits_the_framework_did_not_change(consumer, framework_snapshot):
@@ -189,33 +197,33 @@ def test_sync_keeps_local_edits_the_framework_did_not_change(consumer, framework
 
 
 def test_sync_conflict_keeps_both_sides_and_fails(consumer, framework_snapshot):
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": LINES})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": LINES.replace("line 5", "mine 5")})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": LINES.replace("line 5", "new 5")})
+    """A text clash gets conflict markers; a binary one is left alone with the framework's version
+    beside it as .sdlc-new. Both fail the sync with exit 1 and leave the rest of it staged."""
+    text_file, binary_file = ".sdlc/REVIEW.md", ".sdlc/docs/overrides.md"
+    synced_with(consumer, framework_snapshot, {text_file: LINES, binary_file: "\x00base\n"})
+    commit(
+        consumer,
+        "chore: local tweak",
+        {text_file: LINES.replace("line 5", "mine 5"), binary_file: "\x00mine\n"},
+    )
+    commit(
+        framework_snapshot,
+        "fix: change",
+        {text_file: LINES.replace("line 5", "new 5"), binary_file: "\x00new\n"},
+    )
     result = sync(consumer, framework_snapshot, "main")
     assert result.returncode == 1
-    assert "CONFLICT" in result.stderr and ".sdlc/REVIEW.md" in result.stderr
-    text = (consumer / ".sdlc/REVIEW.md").read_text()
+    assert "CONFLICT" in result.stderr and text_file in result.stderr
+    text = (consumer / text_file).read_text()
     assert "<<<<<<< yours" in text and "mine 5" in text and "new 5" in text
     staged = git(consumer, "diff", "--cached", "--name-only").split()
-    assert ".sdlc/REVIEW.md" not in staged, "a conflicted file stays unstaged"
+    assert text_file not in staged, "a conflicted file stays unstaged"
     assert ".sdlc/version" in staged, "the rest of the sync is staged"
 
-
-def test_sync_unmergeable_file_is_left_alone_with_new_version_beside_it(
-    consumer, framework_snapshot
-):
-    binary = "\x00base\n"
-    synced_with(consumer, framework_snapshot, {".sdlc/REVIEW.md": binary})
-    commit(consumer, "chore: local tweak", {".sdlc/REVIEW.md": "\x00mine\n"})
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "\x00new\n"})
-    result = sync(consumer, framework_snapshot, "main")
-    assert result.returncode == 1
-    assert (consumer / ".sdlc/REVIEW.md").read_text() == "\x00mine\n", "local file untouched"
-    assert (consumer / ".sdlc/REVIEW.md.sdlc-new").read_text() == "\x00new\n"
-    assert ".sdlc/REVIEW.md.sdlc-new" in result.stderr and "by hand" in result.stderr
-    staged = git(consumer, "diff", "--cached", "--name-only").split()
-    assert ".sdlc/REVIEW.md.sdlc-new" not in staged and ".sdlc/REVIEW.md" not in staged
+    assert (consumer / binary_file).read_text() == "\x00mine\n", "local file untouched"
+    assert (consumer / f"{binary_file}.sdlc-new").read_text() == "\x00new\n"
+    assert f"{binary_file}.sdlc-new" in result.stderr and "by hand" in result.stderr
+    assert f"{binary_file}.sdlc-new" not in staged and binary_file not in staged
 
 
 def test_first_sync_never_overwrites_a_file_the_consumer_has(tmp_path, framework_snapshot):
@@ -617,7 +625,7 @@ def sync_with_gh(consumer, framework_snapshot, tmp_path, secrets="", variables="
     (fake / "gh").write_text(FAKE_GH)
     (fake / "gh").chmod(0o755)
     git(consumer, "remote", "add", "origin", "git@github.com:o/r.git")
-    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "changed\n"})
+    # No new framework commit: the settings report prints on every sync, even an up-to-date one.
     return run(
         ["bash", ".sdlc/scripts/sync-sdlc.sh", "main"],
         cwd=consumer,
@@ -1503,10 +1511,10 @@ def test_a_consumer_adopts_a_roadmap_and_validate_checks_it(consumer, framework_
 OLD = "v0.10.1"  # the last release with the framework spread across the repo
 
 
-@pytest.fixture
-def framework_history(tmp_path):
-    """A framework repo whose history is the real OLD release, then this working tree."""
-    snap = init_repo(tmp_path / "framework")
+@pytest.fixture(scope="session")
+def _history_template(tmp_path_factory):
+    """Built once per run: a framework repo with the real OLD release as history, then this tree."""
+    snap = init_repo(tmp_path_factory.mktemp("history") / "framework")
     run(["bash", "-c", f'git archive {OLD} | tar -x -C "$0"', str(snap)], check=True)
     commit(snap, f"release {OLD}")
     git(snap, "tag", OLD)
@@ -1517,15 +1525,20 @@ def framework_history(tmp_path):
 
 
 @pytest.fixture
-def old_consumer(tmp_path, framework_history):
-    """A consumer on OLD, with local edits to two framework files."""
-    repo = init_repo(tmp_path / "consumer")
+def framework_history(tmp_path, _history_template):
+    return clone_tree(_history_template, tmp_path / "framework")
+
+
+@pytest.fixture(scope="session")
+def _old_consumer_template(_history_template, tmp_path_factory):
+    """Built once per run: a consumer on OLD, with local edits to two framework files."""
+    repo = init_repo(tmp_path_factory.mktemp("old") / "consumer")
     makefile = git(REPO, "show", f"{OLD}:tests/fixtures/consumer/Makefile") + "\n"
     old_sync = git(REPO, "show", f"{OLD}:scripts/sync-sdlc.sh") + "\n"
     commit(
         repo, "chore: consumer skeleton", {"Makefile": makefile, "scripts/sync-sdlc.sh": old_sync}
     )
-    env = {"SDLC_SOURCE": str(framework_history)}
+    env = {"SDLC_SOURCE": str(_history_template)}
     result = run(["bash", "scripts/sync-sdlc.sh", OLD], cwd=repo, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     commit(repo, f"chore: sync {OLD}")
@@ -1538,6 +1551,11 @@ def old_consumer(tmp_path, framework_history):
         path.write_text(path.read_text() + line)
     commit(repo, "chore: our edits")
     return repo
+
+
+@pytest.fixture
+def old_consumer(tmp_path, _old_consumer_template):
+    return clone_tree(_old_consumer_template, tmp_path / "consumer")
 
 
 def test_an_old_consumer_moves_into_sdlc_in_one_sync(old_consumer, framework_history):
@@ -1611,12 +1629,7 @@ def test_an_old_consumer_moves_into_sdlc_in_one_sync(old_consumer, framework_his
     (old_consumer / ".sdlc/upgrade-pending.md").unlink()
     assert make(old_consumer, "validate").returncode == 0
 
-
-def test_the_next_sync_after_the_move_has_nothing_to_move(old_consumer, framework_history):
-    env = {"SDLC_SOURCE": str(framework_history)}
-    assert run(["bash", "scripts/sync-sdlc.sh", "main"], cwd=old_consumer, env=env).returncode == 0
-    makefile = old_consumer / "Makefile"
-    makefile.write_text(makefile.read_text().replace("tools/sdlc/src", ".sdlc/src"))
+    # The next sync after the move has nothing left to move.
     commit(old_consumer, "chore: sync the move")
     again = sync(old_consumer, framework_history, "main")
     assert again.returncode == 0, again.stdout + again.stderr
@@ -1775,17 +1788,17 @@ RENAMED = {
 }
 
 
-@pytest.fixture
-def unprefixed_consumer(tmp_path):
+@pytest.fixture(scope="session")
+def _unprefixed_template(tmp_path_factory):
     """A consumer on PREFIXED, a framework whose history is PREFIXED then this working tree."""
-    fw = init_repo(tmp_path / "framework")
+    fw = init_repo(tmp_path_factory.mktemp("unprefixed") / "framework")
     run(["bash", "-c", f'git archive {PREFIXED} | tar -x -C "$0"', str(fw)], check=True)
     commit(fw, f"release {PREFIXED}")
     git(fw, "tag", PREFIXED)
     git(fw, "rm", "-rq", ".")
     copy_working_tree(fw)
     commit(fw, "the sdlc- prefix")
-    repo = init_repo(tmp_path / "consumer")
+    repo = init_repo(fw.parent / "consumer")
     files = {
         "Makefile": git(REPO, "show", f"{PREFIXED}:tests/fixtures/consumer/Makefile") + "\n",
         ".sdlc/scripts/sync-sdlc.sh": git(REPO, "show", f"{PREFIXED}:.sdlc/scripts/sync-sdlc.sh")
@@ -1795,6 +1808,12 @@ def unprefixed_consumer(tmp_path):
     assert sync(repo, fw, PREFIXED).returncode == 0
     commit(repo, f"chore: sync {PREFIXED}")
     return repo, fw
+
+
+@pytest.fixture
+def unprefixed_consumer(tmp_path, _unprefixed_template):
+    repo, fw = _unprefixed_template
+    return clone_tree(repo, tmp_path / "consumer"), clone_tree(fw, tmp_path / "framework")
 
 
 def test_an_upgrade_renames_the_frameworks_commands_agent_and_workflows(unprefixed_consumer):

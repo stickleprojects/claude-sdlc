@@ -71,7 +71,7 @@ def gh(tmp_path):
         "FAKE_GH_DIR": str(data),
         "GITHUB_REPOSITORY": "o/r",
         "GITHUB_RUN_ID": "99",
-        "SDLC_REVIEW_START_WAIT": "2",
+        "SDLC_REVIEW_START_WAIT": "0",  # one look; the waiting test sets 2
         "SDLC_REVIEW_START_POLL": "1",
     }
     return setup
@@ -108,6 +108,7 @@ def test_a_review_that_started_is_left_to_report_for_itself(gh, state):
 
 def test_it_waits_for_the_run_to_appear(gh):
     gh([], [], [review_run("startup_failure")])
+    gh.env["SDLC_REVIEW_START_WAIT"] = "2"
     assert started(gh).returncode == 1
     assert posted(gh)
 

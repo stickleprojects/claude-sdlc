@@ -389,16 +389,24 @@ def test_a_projects_hook_can_block_and_a_failing_one_doesnt(tmp_path):
 # --- no code before the plan is committed (#44) ----------------------------------------------
 
 
-@pytest.fixture
-def plan_repo(tmp_path):
-    """A project on main with change 0003-x whose spec is merged and plan isn't."""
+@pytest.fixture(scope="session")
+def _plan_repo_template(tmp_path_factory):
+    """Built once per run: a project on main with change 0003-x whose spec is merged."""
     from conftest import commit, git, init_repo
 
-    repo = init_repo(tmp_path / "r")
+    repo = init_repo(tmp_path_factory.mktemp("plan") / "r")
     commit(repo, "spec(0003-x): spec", {"changes/0003-x/spec.md": "# spec\n", "src/x.py": "x\n"})
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     return repo
+
+
+@pytest.fixture
+def plan_repo(tmp_path, _plan_repo_template):
+    """A private copy: a project on main with change 0003-x whose spec is merged and plan isn't."""
+    from conftest import clone_tree
+
+    return clone_tree(_plan_repo_template, tmp_path / "r")
 
 
 def plan_gate(repo, rel, env=None):

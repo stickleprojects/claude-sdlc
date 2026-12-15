@@ -123,7 +123,7 @@ def test_request_review_reads_an_unset_variable_as_off(request_review):
 
 
 def test_request_review_waits_for_github_to_show_the_push(request_review):
-    result, labelled, calls = request_review(heads=("0ld0000", "0ld0000", PUSHED))
+    result, labelled, calls = request_review(heads=("0ld0000", "0ld0000", PUSHED), wait=2)
     assert labelled, result.stdout
     assert calls.count("api repos/o/r/pulls/7 ") == 3
 
