@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from conftest import REPO, commit, git, init_repo, run
+from conftest import REPO, clone_tree, commit, git, init_repo, run
 
 from .helpers import (
     FAKE_GH,
@@ -378,3 +378,19 @@ def base_merge(tmp_path):
         return result, posted.read_text() if posted.exists() else ""
 
     return git_, reviewed, go
+
+
+@pytest.fixture(scope="session")
+def _repo_copy_template(tmp_path_factory):
+    """Built once per run: this working tree as a git repo with one commit, `base`."""
+    work = tmp_path_factory.mktemp("repo-copy") / "work"
+    shutil.copytree(REPO, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
+    init_repo(work)
+    commit(work, "base")
+    return work
+
+
+@pytest.fixture
+def repo_copy(tmp_path, _repo_copy_template):
+    """A private copy of the repo with its `base` commit, for tests that run scripts in a repo."""
+    return clone_tree(_repo_copy_template, tmp_path / "work")

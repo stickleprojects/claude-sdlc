@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from conftest import REPO, commit, git, init_repo, run
+from conftest import REPO, commit, git, run
 
 from .helpers import CLAUSE_FIXTURE
 
@@ -46,11 +46,8 @@ def test_delivery_check_reads_the_code_with_a_larger_model(fake_claude):
     assert found[1]["delivered"] == "" and "missing" not in found[0]
 
 
-def test_delivery_check_names_the_branchs_changed_files(tmp_path):
-    work = tmp_path / "work"
-    shutil.copytree(REPO, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
-    init_repo(work)
-    commit(work, "base")
+def test_delivery_check_names_the_branchs_changed_files(tmp_path, repo_copy):
+    work = repo_copy
     git(work, "checkout", "-q", "-b", "build/x")
     commit(work, "code", {"src/floor_view.py": "x = 1\n", "changes/0001-x/notes.md": "n\n"})
     (work / "src/untracked_view.py").write_text("y = 2\n")
@@ -75,13 +72,10 @@ def test_delivery_check_names_the_branchs_changed_files(tmp_path):
     assert "changes/0001-x/notes.md" not in calls
 
 
-def test_delivery_check_runs_when_the_branch_changes_only_its_change_folder(tmp_path):
+def test_delivery_check_runs_when_the_branch_changes_only_its_change_folder(repo_copy):
     # Found in #133: with nothing changed outside changes/, `grep -v` matched nothing and exited
     # 1, and under pipefail the check died with no output.
-    work = tmp_path / "work"
-    shutil.copytree(REPO, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
-    init_repo(work)
-    commit(work, "base")
+    work = repo_copy
     git(work, "checkout", "-q", "-b", "build/x")
     commit(work, "notes", {"changes/0001-x/notes.md": "n\n"})
     result = run(
@@ -130,31 +124,36 @@ def test_clause_check_reports_unreadable_criteria_as_unchecked(fake_claude, tmp_
     assert "could not be read as a criterion" in entry["unchecked"]
 
 
-@pytest.mark.parametrize(
-    ("quote", "kept"),
-    [
-        # The fixture plan has no Descopes entry, but its spec has an Out of scope line.
-        ("Editing doorways by hand.", True),
-        ("  Editing   doorways  by hand. ", True),  # whitespace differs
-        ("and snaps moved rooms to the grid", True),  # wraps across lines in plan.md
-        ("**Editing doorways** by `hand`.", True),  # markdown differs
-        ("Descope: the 3D scene. Approved: Sam, 2026-11-01.", False),  # made up
-        ("**", False),  # nothing left once markdown is stripped
-    ],
-)
-def test_delivery_check_keeps_an_approval_only_if_its_quote_is_there(fake_claude, quote, kept):
+# The fixture plan has no Descopes entry, but its spec has an Out of scope line.
+QUOTES = [
+    ("Editing doorways by hand.", True),
+    ("  Editing   doorways  by hand. ", True),  # whitespace differs
+    ("and snaps moved rooms to the grid", True),  # wraps across lines in plan.md
+    ("**Editing doorways** by `hand`.", True),  # markdown differs
+    ("Descope: the 3D scene. Approved: Sam, 2026-11-01.", False),  # made up
+    ("**", False),  # nothing left once markdown is stripped
+]
+
+
+def test_delivery_check_keeps_an_approval_only_if_its_quote_is_there(fake_claude):
     # PR #109 review: a made-up approval quote turned a large gap into an approved one.
-    clause = {"clause": "generates a 3D scene", "delivered": "x", "gap": "large", "approved": quote}
+    # One run carries every case, as one clause each.
+    clauses = [
+        {"clause": f"clause {n}", "delivered": "x", "gap": "large", "approved": quote}
+        for n, (quote, _) in enumerate(QUOTES)
+    ]
     answer = "CLAUSES: " + json.dumps(
-        [{"requirement": "R1", "clauses": [clause]}, {"requirement": "R2", "clauses": []}]
+        [{"requirement": "R1", "clauses": clauses}, {"requirement": "R2", "clauses": []}]
     )
     result, _ = fake_claude(answer, "--stage", "build", DELIVERY_FIXTURE)
     assert result.returncode == 0, result.stderr
-    entry = json.loads(result.stdout)[0]
-    if kept:
-        assert entry["approved"] == quote and "approval_not_found" not in entry
-    else:
-        assert entry["approved"] is None and entry["approval_not_found"] == quote
+    entries = [e for e in json.loads(result.stdout) if e["requirement"] == "R1"]
+    assert [e["clause"] for e in entries] == [f"clause {n}" for n in range(len(QUOTES))]
+    for entry, (quote, kept) in zip(entries, QUOTES, strict=True):
+        if kept:
+            assert entry["approved"] == quote and "approval_not_found" not in entry, quote
+        else:
+            assert entry["approved"] is None and entry["approval_not_found"] == quote, quote
 
 
 def test_review_skips_the_clause_check_quietly_without_a_clauses_target():
@@ -180,12 +179,9 @@ def test_release_notes_give_the_clauses_recipe_the_makefile_uses():
 
 
 @pytest.fixture
-def eval_check(tmp_path):
+def eval_check(tmp_path, repo_copy):
     """Run an eval task's check in a copy of the repo with report.md and a fake `claude`."""
-    work = tmp_path / "work"
-    shutil.copytree(REPO, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
-    init_repo(work)
-    commit(work, "base")
+    work = repo_copy
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
 
