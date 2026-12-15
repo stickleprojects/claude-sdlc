@@ -1499,10 +1499,10 @@ def test_a_consumer_adopts_a_roadmap_and_validate_checks_it(consumer, framework_
 OLD = "v0.10.1"  # the last release with the framework spread across the repo
 
 
-@pytest.fixture
-def framework_history(tmp_path):
-    """A framework repo whose history is the real OLD release, then this working tree."""
-    snap = init_repo(tmp_path / "framework")
+@pytest.fixture(scope="session")
+def _history_template(tmp_path_factory):
+    """Built once per run: a framework repo with the real OLD release as history, then this tree."""
+    snap = init_repo(tmp_path_factory.mktemp("history") / "framework")
     run(["bash", "-c", f'git archive {OLD} | tar -x -C "$0"', str(snap)], check=True)
     commit(snap, f"release {OLD}")
     git(snap, "tag", OLD)
@@ -1513,15 +1513,20 @@ def framework_history(tmp_path):
 
 
 @pytest.fixture
-def old_consumer(tmp_path, framework_history):
-    """A consumer on OLD, with local edits to two framework files."""
-    repo = init_repo(tmp_path / "consumer")
+def framework_history(tmp_path, _history_template):
+    return clone_tree(_history_template, tmp_path / "framework")
+
+
+@pytest.fixture(scope="session")
+def _old_consumer_template(_history_template, tmp_path_factory):
+    """Built once per run: a consumer on OLD, with local edits to two framework files."""
+    repo = init_repo(tmp_path_factory.mktemp("old") / "consumer")
     makefile = git(REPO, "show", f"{OLD}:tests/fixtures/consumer/Makefile") + "\n"
     old_sync = git(REPO, "show", f"{OLD}:scripts/sync-sdlc.sh") + "\n"
     commit(
         repo, "chore: consumer skeleton", {"Makefile": makefile, "scripts/sync-sdlc.sh": old_sync}
     )
-    env = {"SDLC_SOURCE": str(framework_history)}
+    env = {"SDLC_SOURCE": str(_history_template)}
     result = run(["bash", "scripts/sync-sdlc.sh", OLD], cwd=repo, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     commit(repo, f"chore: sync {OLD}")
@@ -1534,6 +1539,11 @@ def old_consumer(tmp_path, framework_history):
         path.write_text(path.read_text() + line)
     commit(repo, "chore: our edits")
     return repo
+
+
+@pytest.fixture
+def old_consumer(tmp_path, _old_consumer_template):
+    return clone_tree(_old_consumer_template, tmp_path / "consumer")
 
 
 def test_an_old_consumer_moves_into_sdlc_in_one_sync(old_consumer, framework_history):
@@ -1607,12 +1617,7 @@ def test_an_old_consumer_moves_into_sdlc_in_one_sync(old_consumer, framework_his
     (old_consumer / ".sdlc/upgrade-pending.md").unlink()
     assert make(old_consumer, "validate").returncode == 0
 
-
-def test_the_next_sync_after_the_move_has_nothing_to_move(old_consumer, framework_history):
-    env = {"SDLC_SOURCE": str(framework_history)}
-    assert run(["bash", "scripts/sync-sdlc.sh", "main"], cwd=old_consumer, env=env).returncode == 0
-    makefile = old_consumer / "Makefile"
-    makefile.write_text(makefile.read_text().replace("tools/sdlc/src", ".sdlc/src"))
+    # The next sync after the move has nothing left to move.
     commit(old_consumer, "chore: sync the move")
     again = sync(old_consumer, framework_history, "main")
     assert again.returncode == 0, again.stdout + again.stderr
@@ -1771,17 +1776,17 @@ RENAMED = {
 }
 
 
-@pytest.fixture
-def unprefixed_consumer(tmp_path):
+@pytest.fixture(scope="session")
+def _unprefixed_template(tmp_path_factory):
     """A consumer on PREFIXED, a framework whose history is PREFIXED then this working tree."""
-    fw = init_repo(tmp_path / "framework")
+    fw = init_repo(tmp_path_factory.mktemp("unprefixed") / "framework")
     run(["bash", "-c", f'git archive {PREFIXED} | tar -x -C "$0"', str(fw)], check=True)
     commit(fw, f"release {PREFIXED}")
     git(fw, "tag", PREFIXED)
     git(fw, "rm", "-rq", ".")
     copy_working_tree(fw)
     commit(fw, "the sdlc- prefix")
-    repo = init_repo(tmp_path / "consumer")
+    repo = init_repo(fw.parent / "consumer")
     files = {
         "Makefile": git(REPO, "show", f"{PREFIXED}:tests/fixtures/consumer/Makefile") + "\n",
         ".sdlc/scripts/sync-sdlc.sh": git(REPO, "show", f"{PREFIXED}:.sdlc/scripts/sync-sdlc.sh")
@@ -1791,6 +1796,12 @@ def unprefixed_consumer(tmp_path):
     assert sync(repo, fw, PREFIXED).returncode == 0
     commit(repo, f"chore: sync {PREFIXED}")
     return repo, fw
+
+
+@pytest.fixture
+def unprefixed_consumer(tmp_path, _unprefixed_template):
+    repo, fw = _unprefixed_template
+    return clone_tree(repo, tmp_path / "consumer"), clone_tree(fw, tmp_path / "framework")
 
 
 def test_an_upgrade_renames_the_frameworks_commands_agent_and_workflows(unprefixed_consumer):
