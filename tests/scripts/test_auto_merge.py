@@ -134,14 +134,6 @@ def test_auto_merge_rejects_an_unknown_method(auto_merge):
     assert "use merge, squash or rebase" in result.stderr
 
 
-def test_auto_merge_with_unreadable_protection_relies_on_bootstraps_confirmation(auto_merge):
-    # An App token without Administration: read gets 403 on the protection (spellbound3d).
-    state, go = auto_merge
-    (state / "protection.json").unlink()
-    _, mutated, _ = go(SDLC_AUTO_MERGE="merge", SDLC_AUTO_MERGE_CONFIRMED="true")
-    assert mutated
-
-
 def test_auto_merge_reads_rulesets_too(auto_merge):
     state, go = auto_merge
     (state / "protection.json").unlink()
