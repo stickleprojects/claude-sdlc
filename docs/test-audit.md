@@ -47,6 +47,29 @@ Pure cuts worth taking for tidiness, not time: the `script arrives executable` t
 - The transition tests in `test_review_from_main.py` need `git show 4d840eb` (fails on a shallow clone) and belong to the ADR 0001 migration. Ask whether that workflow is still wanted.
 - Seven small files had no timing rows (they run in under 10 ms); they are counted as 0 s.
 
+## Done in PR #405
+
+Kieron approved the cheapen and merge rows. These are built; every cut and unsure row is untouched. Each item is a "cheapen" or "merge" row in the sections below.
+
+| ranked item | what changed | commit |
+|---|---|---|
+| 2 request_review wait | fixture default `wait=0`; only `test_request_review_waits_for_github_to_show_the_push` passes `wait=2` (file 48 s to 5.6 s) | 21402c2 |
+| 1 sync_with_gh table | `sync_with_gh` no longer commits to the framework first: the report prints on an up-to-date sync, so each test keeps its own assertions at a cheaper sync (a table was not needed) | db6781f |
+| 5 poll_interval | `serve_forever(poll_interval=0.01)` in `test_agent_apps.py` (6.4 s to 0.7 s) | db6781f |
+| 6 review_started wait | env default `WAIT=0`; the waiting test sets 2 (6.6 s to 2.9 s) | db6781f |
+| 8 session RSA key | `rsa_keys` session fixture; `agent_env` and `file_keyed` copy from it | db6781f |
+| 3 framework_history, unprefixed_consumer | session templates plus `clone_tree`; `test_the_next_sync_after_the_move_has_nothing_to_move` merged into `test_an_old_consumer_moves_into_sdlc_in_one_sync` (all assertions kept) | edafdcd |
+| 9 REVIEW.md group | four sync tests merged into two (takes-new + keeps-and-merges; conflict + unmergeable), each assertion kept | 9e8af20 |
+| 7 delivery_check | `repo_copy` session template for three tests; the six-quote test is one run with six clauses | 6e1dad7 |
+| 10 plan-gate | `plan_repo` is a copy of a session template (`test_hooks.py` 19 s to 10 s) | 05e3413 |
+| 10 work_on | `world` clones a session seed repo (15 s to 6.8 s) | b3e2384 |
+
+Not done, and why:
+- Item 4 (fold six owned-file survival tests into one sync): after the fixtures above, each of those syncs is an up-to-date sync (about 0.4 s). Folding would couple ADR, placeholder, definition-of-done and roadmap state for under 2 s.
+- Shared bug-path/tooling-path consumer: the two builds differ by a `Tooling paths:` line, so they cannot share one build without an extra commit. Saves about 4 s; left.
+- Rows that only shrink parametrized cases (clause_check, scenario_needed, eval_runner, fast_path_title, descopes tidy-ups): they drop cases, which the rules forbid for a merge.
+- Remaining small cheapen rows (under 0.5 s each) are not built.
+
 ## Per-file sections
 
 ## tests/test_scenario.py
