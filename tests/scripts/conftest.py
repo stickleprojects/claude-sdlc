@@ -174,7 +174,9 @@ def request_review(tmp_path):
         cwd=REPO,
         flags=(),
         trailing=(),
+        wait=0,
     ):
+        # wait=0: a look that finds nothing gives up at once; one test passes wait=2 to poll for real.
         (state / "heads").write_text("\n".join(heads) + "\n")
         (state / "ref").write_text(ref)
         (state / "var-status").write_text(str(status))
@@ -193,7 +195,7 @@ def request_review(tmp_path):
             "PATH": f"{fake}:{os.environ['PATH']}",
             "D": str(state),
             "GITHUB_REPOSITORY": "o/r",
-            "REQUEST_REVIEW_WAIT": "2",
+            "REQUEST_REVIEW_WAIT": str(wait),
             "REQUEST_REVIEW_POLL": "1",
         }
         args = [] if sha is None else [sha]
