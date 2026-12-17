@@ -23,6 +23,7 @@ from sdlc.artifacts import (
     placeholders,
     stage,
 )
+from sdlc.branches import kind as branch_kind
 from sdlc.clauses import STAGE_FIELDS, ClauseError, change_blocks
 from sdlc.meta import (
     DONE,
@@ -428,6 +429,13 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("branch", help="the PR's head branch")
     st.add_argument("--base", help="the PR's base commit, for the stage main has reached")
 
+    bk = sub.add_parser(
+        "branch-kind",
+        help="print what a branch name is for: change <slug>, chore <name>, unnumbered <hint> or "
+        "other (the scripts read it, ADR 0002)",
+    )
+    bk.add_argument("branch", help="a branch name; empty prints 'other'")
+
     cl = sub.add_parser(
         "clauses",
         help="split a spec into one block per requirement, with the criteria and plan lines "
@@ -467,6 +475,9 @@ def main(argv: list[str] | None = None) -> int:
         except OverrideError as e:
             print(e, file=sys.stderr)
             return 1
+        return 0
+    if args.command == "branch-kind":
+        print(branch_kind(args.branch, args.root / "changes"))
         return 0
     if args.command == "kind":
         if not args.change_dir.is_dir():

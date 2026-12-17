@@ -152,3 +152,31 @@ def test_plan_first_fails_a_change_branch_without_its_number(plan_tree, prefix):
 def test_plan_first_leaves_other_unnumbered_branches_alone(plan_tree, branch, files):
     result = plan_first(plan_tree, branch, files)
     assert result.returncode == 0 and "isn't a change's branch" in result.stdout
+
+
+# --- ADR 0002 (#401): the change's own branch name, with no stage in it ---------------------
+
+
+def test_plan_first_holds_the_plain_branch_like_a_build_branch(plan_tree):
+    assert plan_first(plan_tree, "0003-x", ["src/a.py"]).returncode == 1, "no plan"
+    (plan_tree / "changes/0003-x/plan.md").write_text("# plan\n")
+    ok = plan_first(plan_tree, "0003-x", ["src/a.py"])
+    assert ok.returncode == 0 and "0003-x has its plan.md" in ok.stdout
+    (plan_tree / "changes/0003-x/change.toml").write_text(change_toml("0003-x", "open"))
+    assert plan_first(plan_tree, "0003-x", ["src/a.py"]).returncode == 1, "a build says done"
+    assert plan_first(plan_tree, "0003-x-m2", ["src/a.py"]).returncode == 0, "a milestone needn't"
+
+
+def test_plan_first_allows_the_bug_fast_path_on_the_plain_branch(plan_tree):
+    ok = plan_first(plan_tree, "0005-z", ["tests/test_z.py", "src/z.py"])
+    assert ok.returncode == 0 and "fast path" in ok.stdout
+    (plan_tree / "changes/0005-z/spec.md").unlink()
+    assert plan_first(plan_tree, "0005-z", ["src/z.py"]).returncode == 1, "no spec yet"
+
+
+def test_plan_first_fails_the_plain_branch_without_its_number(plan_tree):
+    result = plan_first(plan_tree, "z", ["src/z.py"])
+    assert result.returncode == 1
+    assert "The branch z leaves out the change number" in result.stdout
+    assert "Push it as 0005-z" in result.stdout
+    assert plan_first(plan_tree, "z", ["docs/z.md"]).returncode == 0, "no code, nothing to miss"

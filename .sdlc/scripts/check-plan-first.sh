@@ -36,27 +36,35 @@ while IFS= read -r path; do
 done
 code="${code_paths[0]:-}"
 
-slug="$(grep -oE '[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*' <<<"$branch" | head -1 || true)"
-# A milestone's own branch (build/0003-x-m7) is its change's (#395), as in current-change.sh.
-[[ -n "$slug" && ! -d "changes/$slug" && "$slug" =~ ^(.+)-m[0-9]+$ ]] && slug="${BASH_REMATCH[1]}"
-if [[ -z "$slug" || ! -d "changes/$slug" ]]; then
+# sdlc.branches is the one definition of a legal branch name (ADR 0002): the change's own slug
+# (0003-x), a milestone's (0003-x-m7, #395) or an old stage-named form (build/0003-x).
+read -r what slug form flags < <(
+  PYTHONPATH="$here/.sdlc/src" python3 -m sdlc.cli branch-kind "$branch" || echo other
+)
+if [[ "$what" == unnumbered ]]; then
   # build/price-decimals for changes/0007-price-decimals: without the number nothing matches,
   # and the checks below would silently pass its code (#185).
-  if [[ -n "$code" && "$branch" =~ ^(build|plan|spec|bug)/([a-z0-9]+(-[a-z0-9]+)*)$ ]]; then
-    for dir in changes/[0-9][0-9][0-9][0-9]-"${BASH_REMATCH[2]}"; do
-      [[ -d "$dir" ]] || continue
-      echo "::error::The branch $branch leaves out the change number, so it doesn't match" \
-        "${dir#changes/}. Push it as ${BASH_REMATCH[1]}/${dir#changes/} and open the PR from that."
-      exit 1
-    done
+  if [[ -n "$code" ]]; then
+    echo "::error::The branch $branch leaves out the change number, so it doesn't match" \
+      "${slug##*/}. Push it as $slug and open the PR from that."
+    exit 1
   fi
+  what=other
+fi
+if [[ "$what" != change ]]; then
   echo "ok: $branch isn't a change's branch"
   exit 0
 fi
+milestone=""
+[[ " $flags " == *" milestone "* ]] && milestone=1
+# The branch's name may say build (old form) or nothing at all (the plain slug): the files say
+# the rest, so the plain slug is held as a build branch is.
+is_build_branch() { [[ -z "$milestone" && ( "$form" == plain || "$form" == old:build ) ]]; }
+is_fast_branch() { [[ "$form" == plain || "$form" == old:build ]]; }
 
 require_done() {  # a build PR's change.toml says done, so merging it makes that true
   local status
-  [[ "$branch" == "build/$slug" ]] || return 0
+  is_build_branch || return 0
   if ! status="$(PYTHONPATH="$here/.sdlc/src" python3 -m sdlc.cli change-status "changes/$slug")"; then
     echo "::error::changes/$slug/change.toml can't be read, so its status can't be checked."
     exit 1
@@ -117,7 +125,7 @@ if [[ -f "changes/$slug/plan.md" ]]; then
   echo "ok: $slug has its plan.md"
   exit 0
 fi
-if [[ "$branch" == "build/$slug" && -f "changes/$slug/bug.md" && -f "changes/$slug/spec.md" ]]; then
+if is_fast_branch && [[ -f "changes/$slug/bug.md" && -f "changes/$slug/spec.md" ]]; then
   if grep -qE '^(- )?Bug path: *full[[:space:]]*$' "${SDLC_CLAUDE_MD:-CLAUDE.md}" 2>/dev/null; then
     echo "::error::This PR fixes bug $slug without a plan.md (the bug fast path), but this repo's" \
       "CLAUDE.md says 'Bug path: full'. Plan it with /sdlc-plan and merge the plan PR first."
