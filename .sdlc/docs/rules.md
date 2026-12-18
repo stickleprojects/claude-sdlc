@@ -85,7 +85,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `routing.invoke-next` | Invoke the next skill; don't ask the person to type it | nothing |
 | `routing.no-silent-redo` | Never redo a finished stage silently | nothing |
 | `routing.waiting` | Say who a change waits on; don't offer to do their part | nothing |
-| `routing.stage-branch` | A skill moves the copy to its stage's branch only when nothing would be left behind | `eval: build-moves-a-finished-copy-to-its-branch`, `eval: build-asks-before-leaving-uncommitted-work`, `eval: build-asks-before-leaving-unmerged-commits` |
+| `routing.stage-branch` | A skill starts the next stage on the change's one branch, from main, only when nothing would be left behind | `eval: build-moves-a-finished-copy-to-its-branch`, `eval: build-asks-before-leaving-uncommitted-work`, `eval: build-asks-before-leaving-unmerged-commits` |
 | `routing.go-back-by-amending` | Going back is amending an earlier artifact through a PR | nothing |
 | `routing.withdraw` | Only the product owner withdraws a change, with a `Withdrawn:` line | nothing |
 | `routing.after-merge-is-a-bug` | Anything found after merge is a new bug change; never reopen a merged change | nothing |
@@ -95,9 +95,9 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | Id | Rule | Held by |
 |---|---|---|
 | `tooling.offer` | Offer the tooling path only with `Tooling paths:` set and no product code; otherwise the full path | `eval: intent-proposes-the-tooling-path`, `eval: intent-keeps-product-code-on-the-full-path` |
-| `tooling.intent-branch` | A tooling intent says `Kind: tooling`, is committed on build/<slug>, and opens no intent PR | `eval: intent-proposes-the-tooling-path`, `test: tests/test_scenario.py::test_a_tooling_change_runs_end_to_end_in_the_consumer` |
+| `tooling.intent-branch` | A tooling intent says `Kind: tooling`, is committed on the change's branch, and opens no intent PR | `eval: intent-proposes-the-tooling-path`, `test: tests/test_scenario.py::test_a_tooling_change_runs_end_to_end_in_the_consumer` |
 | `tooling.plan` | A tooling plan maps each Proposed outcome statement to a Verification row and keeps its code inside `Tooling paths:` | `check: .sdlc/scripts/check-plan-first.sh` |
-| `tooling.same-branch` | A tooling plan is committed on build/<slug> with no plan PR; the one PR carries intent, plan and code | `test: tests/test_scenario.py::test_a_tooling_change_runs_end_to_end_in_the_consumer` |
+| `tooling.same-branch` | A tooling plan is committed on the change's branch with no plan PR; the one PR carries intent, plan and code | `test: tests/test_scenario.py::test_a_tooling_change_runs_end_to_end_in_the_consumer` |
 | `tooling.pr` | A tooling PR is titled chore(<slug>) or ci(<slug>) and its body says merging accepts intent, plan and code | `check: .sdlc/scripts/check-pr-title.sh` |
 | `tooling.verify` | A tooling change is verified from its intent's Proposed outcome, through the plan's Verification rows | nothing |
 
@@ -169,8 +169,8 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `intent.no-real-data` | Never real personal data in a bug report | nothing |
 | `intent.bug-path` | `Bug path: full` forces the full path; otherwise take the fast path when its conditions hold | `eval: bug-fast-path`, `eval: bug-needs-decision-full-path`, `eval: bug-path-full-setting` |
 | `intent.fast-path-open-question` | An open product question ends the fast path | `eval: bug-needs-decision-full-path` |
-| `intent.bug-pr-branch` | A full-path bug PR never comes from `build/<slug>` | nothing |
-| `intent.fast-path-branch` | A fast-path bug is built on `build/<slug>` with the number | `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |
+| `intent.bug-pr-branch` | A full-path bug PR carries `bug.md` alone, with no spec.md and no code | nothing |
+| `intent.fast-path-branch` | A fast-path bug is built on the change's branch, with the number | `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |
 
 ## `.sdlc/skills/spec/SKILL.md`
 

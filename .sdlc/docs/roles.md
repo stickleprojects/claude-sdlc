@@ -39,7 +39,7 @@ Find your role below. Each section covers when you're involved, what you do (wit
 3. Claude creates `changes/NNNN-<name>/intent.md`. Read it and correct anything wrong: tell Claude, or edit the file yourself.
 4. Commit it on a branch and open a PR:
    ```
-   git switch -c intent/<name>
+   git switch -c <NNNN>-<name>   # the change's one branch name, for every stage
    git add changes/ && git commit -m "intent: <name>"
    git push -u origin HEAD && gh pr create --fill
    ```

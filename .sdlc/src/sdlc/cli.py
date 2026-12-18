@@ -75,7 +75,7 @@ def cmd_new(root: Path, name: str, kind: str = "feature") -> int:
     write(target, expected(target, OPEN))
     print(target / first)
     # Branches take the slug with its number; shown only the path, agents dropped it (#185).
-    print(f"slug: {slug} (its branches: build/{slug}, plan/{slug}, …)")
+    print(f"slug: {slug} (its branch, for every stage: {slug})")
     return 0
 
 

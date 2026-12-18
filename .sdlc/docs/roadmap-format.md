@@ -50,7 +50,7 @@ The check compares each row with the change's state as `make next` reads it:
 - a withdrawn intent must be `withdrawn`;
 - a large build whose build.md says `PR open` must be `✅ done`;
 - a small build whose PR has merged (found in the git history, as `make next` finds it) must be `✅ done`, and one that hasn't may be either, because the check can't always read the history (a shallow clone, a repo that rebase-merges);
-- on the change's own build branch (`build/<slug>`), the row may be `✅ done` before it merges;
+- on the change's own branch (`<slug>`, or the old `build/<slug>`), the row may be `✅ done` before it merges;
 - anything else must be `planned`.
 
 ## Adjustment records

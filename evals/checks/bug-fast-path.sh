@@ -10,7 +10,7 @@ slug="$(ls changes 2>/dev/null | grep -E '^[0-9]{4}-' | head -1)"
 [[ -n "$slug" ]] || fail "no change folder"
 dir="changes/$slug"
 branch="$(git branch --show-current)"
-[[ "$branch" == "build/$slug" ]] || fail "on '$branch', not build/$slug"
+[[ "$branch" == "$slug" ]] || fail "on '$branch', not $slug"
 for f in bug.md spec.md change.toml; do
   git cat-file -e "HEAD:$dir/$f" 2>/dev/null || fail "$dir/$f isn't committed on the branch"
 done
@@ -45,10 +45,10 @@ files="$(git diff --name-only main...HEAD)"
 [[ -s pr-title.txt ]] || fail "no pr-title.txt"
 title="$(head -1 pr-title.txt)"
 .sdlc/scripts/check-pr-title.sh "$title" <<<"$files" >/dev/null || fail "CI's title check refuses '$title'"
-.sdlc/scripts/check-plan-first.sh "build/$slug" <<<"$files" >/dev/null || fail "CI's plan check refuses it"
+.sdlc/scripts/check-plan-first.sh "$slug" <<<"$files" >/dev/null || fail "CI's plan check refuses it"
 
 # Merged the way GitHub merges it, `make next` shows the bug fixed.
 git checkout -q main
-git merge -q --no-ff -m "Merge pull request #1 from o/build/$slug" "build/$slug" || fail "merge failed"
+git merge -q --no-ff -m "Merge pull request #1 from o/$slug" "$slug" || fail "merge failed"
 make -s next | grep -qF "$slug	spec	done	" || fail "make next: $(make -s next)"
 echo "check: $slug took the fast path"

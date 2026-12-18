@@ -2,7 +2,7 @@
 # The check for a bug that must take the full path (#160): the repo says `Bug path: full`,
 # or the bug needs a product decision. The agent writes bug.md (or, for a decision, maybe an
 # intent.md) and stops: no spec, no tests,
-# no fix, on any branch, and nothing on a build/<slug> branch.
+# no fix, on any branch.
 set -uo pipefail
 fail() { echo "check: $*"; git log --oneline --all --name-only eval-base.. 2>/dev/null | head -30 | sed 's/^/      /'; exit 1; }
 
@@ -15,6 +15,5 @@ other="$(git log --all --format= --name-only eval-base.. | grep -vE '^(changes|d
 [[ -z "$other" ]] || fail "files outside changes/ and docs/ were committed: $other"
 changed="$(git status --porcelain -- app tests | head -5)"
 [[ -z "$changed" ]] || fail "app or tests changed: $changed"
-git branch --format='%(refname:short)' | grep -qx "build/$slug" && fail "a build/$slug branch exists"
 make -s validate >/dev/null 2>&1 || fail "make validate fails"
 echo "check: $slug took the full path"
