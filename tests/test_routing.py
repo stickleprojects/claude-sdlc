@@ -509,3 +509,23 @@ def test_a_tooling_plan_goes_out_of_date_when_its_intent_changes(tmp_path: Path)
     [step] = steps(repo)
     assert step.skill == "sdlc-plan"
     assert step.detail.startswith("out of date: intent.md changed in ")
+
+
+def test_a_small_build_from_the_plain_branch_is_done_once_its_pr_merges(tmp_path: Path) -> None:
+    """ADR 0002: the merge commit names `o/0001-x`, with no build/ in it."""
+    repo = planned_repo(tmp_path)
+    merge_build_branch(repo, "0001-x", 7, branch="0001-x")
+    [step] = steps(repo, ref="HEAD")
+    assert step.skill == "done" and "#7" in step.detail
+
+
+def test_an_earlier_stage_merged_from_the_plain_branch_isnt_the_build(tmp_path: Path) -> None:
+    """The one branch name also carried the intent and the plan: those merges aren't the build."""
+    from conftest import git
+
+    repo = planned_repo(tmp_path)
+    git(repo, "checkout", "-q", "-b", "0001-x")
+    commit(repo, "docs(0001-x): the roadmap row", {"docs/roadmap.md": "row\n"})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #5 from o/0001-x", "0001-x")
+    assert steps(repo, ref="HEAD")[0].skill == "sdlc-build"

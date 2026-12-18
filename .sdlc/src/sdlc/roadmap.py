@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sdlc.artifacts import BUILD, Build, Problem, change_dirs
+from sdlc.branches import kind as branch_kind
 from sdlc.meta import OPEN, MetaError, read
 from sdlc.routing import WITHDRAWN_RE, merged_build
 
@@ -293,8 +294,10 @@ def allowed_statuses(
         # Not found: unmerged, or a history this can't read (a shallow clone, rebase merges).
         return {"planned", "done"}, "a small build may have merged"
     # A milestone's own build branch (build/<slug>-m7) counts too (#395).
-    if branch and re.fullmatch(rf"build/{re.escape(change_dir.name)}(-m[0-9]+)?", branch):
-        return {"planned", "done"}, "this is its build branch"
+    if branch:
+        words = branch_kind(branch, change_dir.parent).split()
+        if words[:2] == ["change", change_dir.name] and words[2] in ("plain", "old:build"):
+            return {"planned", "done"}, "this is its build branch"
     return {"planned"}, "its build has not merged (must be planned)"
 
 

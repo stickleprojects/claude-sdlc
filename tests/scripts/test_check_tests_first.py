@@ -182,3 +182,11 @@ def test_the_pr_title_job_runs_the_check_on_fast_path_bugs_only():
     assert '.sdlc/scripts/check-tests-first.sh "$slug" < "$RUNNER_TEMP/commits.txt"' in step
     assert 'printf \'%s\\n\' "$BODY" > "$RUNNER_TEMP/body.md"' in workflow.split(step)[0]
     assert "edited" in workflow.split("types:")[1].split("\n")[0], "a body edit reruns it"
+
+
+def test_it_applies_to_the_bugs_plain_branch_but_not_a_milestones(tree):
+    """ADR 0002: the change's own branch name, with no stage in it."""
+    result = applies(tree, "0005-z")
+    assert result.returncode == 0 and result.stdout.strip() == SLUG
+    assert applies(tree, "0005-z-m2").returncode == 1
+    assert applies(tree, "z").returncode == 1

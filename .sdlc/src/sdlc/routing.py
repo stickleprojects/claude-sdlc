@@ -24,6 +24,7 @@ from pathlib import Path
 from sdlc.artifacts import BUILD, Build, change_dirs, kind, stage
 from sdlc.meta import DONE, META, OPEN, MetaError, parse, read, withdrawal
 from sdlc.meta import WITHDRAWN_RE as WITHDRAWN_RE
+from sdlc.stages import is_code
 
 
 @dataclass(frozen=True)
@@ -120,12 +121,28 @@ def out_of_date(
     return None
 
 
+def _is_build_merge(root: Path, sha: str, slug: str) -> bool:
+    """Whether a merge commit from the change's branch is its build, not an earlier stage.
+
+    `build/<slug>` only ever carried the build. The plain branch name (ADR 0002) carries every
+    stage, so there the merge counts only if it brought code, or made change.toml say done."""
+    subject = git(root, "log", "-1", "--format=%s", sha) or ""
+    if f"/build/{slug}" in subject:
+        return True
+    names = git(root, "diff", "--name-only", f"{sha}^1", sha) or ""
+    if any(is_code(name) for name in names.splitlines()):
+        return True
+    meta = git(root, "diff", f"{sha}^1", sha, "--", f"changes/{slug}/{META}") or ""
+    return bool(re.search(r'^\+status *= *"done"', meta, re.M))
+
+
 def merged_build(root: Path, rev: str, slug: str, bringing: str | None = None) -> str | None:
     """How a small build (one with no build.md) shows it merged at `rev`: "#N", or None.
 
     A large build records "PR open" in build.md, which reaches main with its PR. A small build
     leaves no file, so its merge is read from history (#122): the merge commit GitHub writes,
-    `Merge pull request #N from <owner>/build/<slug>` (the branch's own merges of main don't
+    `Merge pull request #N from <owner>/build/<slug>` (or from `<owner>/<slug>`, ADR 0002, when it
+    brought code or marked the change done; the branch's own merges of main don't
     match), or, in a repo that squash-merges, the build PR's title `feat(<slug>): ... (#N)`
     (`fix(<slug>)` for a bug, `chore(<slug>)` or `ci(<slug>)` for a tooling change, #221).
     A repo that rebase-merges leaves neither.
@@ -135,13 +152,15 @@ def merged_build(root: Path, rev: str, slug: str, bringing: str | None = None) -
     report merged from a `build/<slug>` branch mustn't read as the fix.
     """
     patterns = (
-        ("--merges", rf"^Merge pull request #[0-9]+ from [^ ]+/build/{slug}$"),
+        ("--merges", rf"^Merge pull request #[0-9]+ from [^ ]+/(build/)?{slug}$"),
         ("--no-merges", rf"^(feat|fix|chore|ci)\({slug}\)!?: .* \(#[0-9]+\)$"),
     )
     for merges, pattern in patterns:
         found = git(root, "log", rev, merges, "-E", f"--grep={pattern}", "--format=%H %s")
         for line in found.splitlines() if found else []:
             sha, subject = line.split(" ", 1)
+            if merges == "--merges" and not _is_build_merge(root, sha, slug):
+                continue
             if bringing and not git(
                 root, "diff", "--name-only", f"{sha}^1", sha, "--", f"changes/{slug}/{bringing}"
             ):

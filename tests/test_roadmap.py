@@ -366,3 +366,15 @@ def test_make_validate_runs_the_roadmap_check(repo: Path, capsys) -> None:
     setup(repo, milestone(1, "draft", [], ""), {"0001-a": {"intent.md": intent()}})
     assert main(["--root", str(repo), "check"]) == 1
     assert "no row in docs/roadmap.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("branch", ["0001-a", "0001-a-m7", "plan/0001-a"])
+def test_a_branch_with_the_changes_own_name_may_mark_it_done(repo: Path, branch: str) -> None:
+    """ADR 0002: the plain slug carries every stage, so the name alone can't rule a build out."""
+    setup(
+        repo,
+        milestone(1, "draft", [("0001-a", "✅ done")], ""),
+        {"0001-a": {"intent.md": intent()}},
+    )
+    problems = messages(repo, branch=branch)
+    assert (problems == []) == (branch != "plan/0001-a")  # a plan branch is still not a build

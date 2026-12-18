@@ -31,7 +31,13 @@ is_test_path() {
 }
 
 if [[ "${1:-}" == applies ]]; then
-  slug="$(grep -oE '^build/[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*$' <<<"${2:-}" | cut -d/ -f2)"
+  # The change's own branch (0005-z) or the old build/0005-z; a milestone's isn't a bug's (ADR 0002).
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  read -r what slug form flags < <(
+    PYTHONPATH="$here/.sdlc/src" python3 -m sdlc.cli branch-kind "${2:-}" || echo other
+  )
+  [[ "$what" == change && ( "$form" == plain || "$form" == old:build ) \
+    && " $flags " != *" milestone "* ]] || exit 1
   [[ -n "$slug" && -f "changes/$slug/bug.md" && -f "changes/$slug/spec.md" \
     && ! -f "changes/$slug/plan.md" ]] || exit 1
   echo "$slug"
