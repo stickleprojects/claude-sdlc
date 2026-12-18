@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       trial:
-        description: "Consumer trial result for the notes, e.g. 'stickleprojects/sdlc-sandbox#12: make check and CI passed' (/release skill; required unless a dry run)"
+        description: "Consumer trial result for the notes. Leave empty: the release builds it from the sandbox's trial PR for this commit (scripts/trial-line.sh, #419). A line here wins, e.g. 'stickleprojects/sdlc-sandbox#12 (claude-sdlc 5df79ee): make check and CI passed'"
         type: string
         default: ""
       # No option to skip the agent evals: every release runs every test (make check FULL=1)
@@ -37,13 +37,20 @@ jobs:
         env:
           SDLC_TRIAL: ${{ inputs.trial }}
           DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}  # trial-line.sh reads the consumer's PR (#419); gh needs a token even for a public repo
         run: |
-          # A release is tried in a consumer first (#200, scripts/consumer-trial.sh).
-          if [[ "$DRY_RUN" != true && -z "$SDLC_TRIAL" ]]; then
-            echo "::error::no consumer trial: run the /release checklist and pass its result as -f trial=..."; exit 1
+          # A release is tried in a consumer first (#200, scripts/consumer-trial.sh). The trial line
+          # comes from that trial's PR (#419) unless a person wrote one; a dry run only previews it.
+          trial_error=""
+          if [[ -z "$SDLC_TRIAL" ]]; then
+            SDLC_TRIAL="$(scripts/trial-line.sh "$GITHUB_SHA" 2> trial.err)" || trial_error="$(cat trial.err)"
+          fi
+          if [[ -n "$trial_error" && "$DRY_RUN" != true ]]; then
+            echo "$trial_error"; exit 1
           fi
           # The trial must be of the commit this release tags, not an older main.
           [[ "$DRY_RUN" == true ]] || scripts/check-trial-sha.sh "$SDLC_TRIAL" "$GITHUB_SHA"
+          { echo "### Consumer trial"; echo; echo "${SDLC_TRIAL:-none yet: $trial_error}"; echo; } >> "$GITHUB_STEP_SUMMARY"
           version=$(scripts/next-version.sh --explain 2> explain.txt) || { cat explain.txt; echo "::error::nothing to release"; exit 1; }
           cat explain.txt
           echo "version=$version" >> "$GITHUB_OUTPUT"

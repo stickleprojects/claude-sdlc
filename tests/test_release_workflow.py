@@ -43,7 +43,12 @@ def test_a_real_release_checks_the_trial_is_of_the_commit_it_tags():
     run = version["run"]
     call = 'scripts/check-trial-sha.sh "$SDLC_TRIAL" "$GITHUB_SHA"'
     assert f'[[ "$DRY_RUN" == true ]] || {call}' in run
-    assert run.index("no consumer trial") < run.index("check-trial-sha.sh")
+    # gh fails in Actions without a token, even on a public repo (review of #420).
+    assert version["env"]["GH_TOKEN"] == "${{ github.token }}"  # noqa: S105 (an expression, not a secret)
+    # #419: an empty trial input is built from the trial PR, and a real release stops without one.
+    build = 'SDLC_TRIAL="$(scripts/trial-line.sh "$GITHUB_SHA"'
+    assert run.index(build) < run.index('[[ -n "$trial_error" && "$DRY_RUN" != true ]]')
+    assert run.index('"$DRY_RUN" != true ]]') < run.index("check-trial-sha.sh")
     skill = (REPO / ".claude/skills/release/SKILL.md").read_text()
     assert "(claude-sdlc 5df79ee)" in skill, "the skill's example line names the SHA"
     assert "trial line starts:" in (REPO / "scripts/consumer-trial.sh").read_text()
