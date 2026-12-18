@@ -351,6 +351,7 @@ case "$2" in
   repos/o/r/pulls/7) file="$FAKE_PULL" ;;
   repos/o/r/pulls/7/reviews) file="$FAKE_REVIEWS" ;;
   repos/o/r/statuses/abc1234) echo "$*" >> "$FAKE_POSTED"; exit 0 ;;
+  repos/o/r/pulls/7/comments/101/replies) echo "$*" >> "$FAKE_POSTED"; exit 0 ;;
   *) echo "unexpected: $2" >&2; exit 1 ;;
 esac
 [[ -e "$file" ]] || { echo "gh: HTTP 502" >&2; exit 1; }

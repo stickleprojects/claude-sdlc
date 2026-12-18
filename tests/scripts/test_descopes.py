@@ -418,3 +418,79 @@ def test_a_persons_resolve_doesnt_settle_session_decisions(descopes):
     result = descopes([thread], reviewed="2026-11-13T12:00:00Z")
     assert result.returncode == 1
     assert "or send it back" in result.stdout
+
+
+# --- a CI change a person resolved without approving says what's missing (#406) ----------------
+
+CI_STATUS = ("failure", "A CI change needs a person's approval: This PR changes")
+
+
+def resolved_ci_thread(*replies, by=PERSON):
+    return descope_thread(*replies, first=CI_CHANGE, by="github-actions", resolved_by=by)
+
+
+def test_a_resolved_ci_change_with_no_approval_says_so_in_a_status_sized_line(descopes):
+    result = descopes([resolved_ci_thread()])
+    assert result.returncode == 1
+    assert result.stdout.strip() == (
+        "@kieron resolved the CI-change thread but hasn't approved it: "
+        "reply in it, then approve the PR"
+    )
+    assert len(result.stdout.strip()) <= 140
+    longest = ("x" * 39, "User")  # GitHub's longest login
+    assert len(descopes([resolved_ci_thread(by=longest)]).stdout.strip()) <= 140
+    assert "replies" not in result.posted  # decided.sh alone never posts
+
+
+def test_a_ci_change_the_app_resolved_keeps_the_generic_message(descopes):
+    result = descopes([resolved_ci_thread(by=("claude-sdlc-claude", "Bot"))])
+    assert result.returncode == 1
+    assert result.stdout.startswith("A CI change needs a person's approval")
+
+
+def test_the_status_check_replies_once_in_a_resolved_ci_change_thread(descopes):
+    result = descopes([resolved_ci_thread()], status=CI_STATUS, script="status")
+    assert "state=failure" in result.posted and "resolved the CI-change thread" in result.posted
+    assert result.posted.count("comments/101/replies") == 1
+    assert result.posted.count("<!-- ci-change-resolved -->") == 1
+    assert "@kieron resolving this thread doesn't approve the CI change" in result.posted
+    assert (
+        "Approved:" not in result.posted.split("comments/101/replies")[1]
+    )  # never the token (#356)
+
+
+def test_the_reply_isnt_posted_twice(descopes):
+    done = note(
+        "github-actions",
+        "@kieron resolving…\n\n<!-- ci-change-resolved -->",
+        "2026-11-13T11:00:00Z",
+        "Bot",
+    )
+    status = (
+        "failure",
+        "@kieron resolved the CI-change thread but hasn't approved it: reply in it",
+    )
+    result = descopes([resolved_ci_thread(done)], status=status, script="status")
+    assert "state=failure" in result.posted  # still red, the status is ours
+    assert "comments/101/replies" not in result.posted
+
+
+def test_a_resolved_ci_change_is_settled_by_a_reply_and_an_approving_review(descopes):
+    result = descopes([resolved_ci_thread(READ_IT)], reviews=[review()])
+    assert result.returncode == 0, result.stdout
+    assert "CI change approved by @po" in result.stdout
+    status = (
+        "failure",
+        "@kieron resolved the CI-change thread but hasn't approved it: reply in it",
+    )
+    cleared = descopes(
+        [resolved_ci_thread(READ_IT)], reviews=[review()], status=status, script="status"
+    )
+    assert "state=success" in cleared.posted and "comments/101/replies" not in cleared.posted
+
+
+def test_a_resolved_ci_change_is_settled_by_an_approved_reply(descopes):
+    approved = note("kieron", "Read it.\n\nApproved: Kieron, 18 Dec", "2026-11-13T11:00:00Z")
+    result = descopes([resolved_ci_thread(approved)])
+    assert result.returncode == 0
+    assert "CI change approved by @kieron" in result.stdout

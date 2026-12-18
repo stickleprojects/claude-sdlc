@@ -71,6 +71,6 @@ Keep exactly **one** summary comment per PR, and replace it on each new review r
 4. One line per open finding: a short quote of the text it's about, the owner who decides, and a link to its thread.
 5. One line on whether the change matches its spec, saying what was compared, and claiming only what was checked. For example: "Every clause of R1–R45 traced to an acceptance criterion and to a plan step and test (112 clauses)", or "IDs only: every acceptance criterion has a Verification row". <!-- rule: review.claim-only-checked -->
 6. With a finding open, how to handle it, as a one-line reminder; with none, leave it out (#289). <!-- rule: review.handling-line -->
-   - Whoever decides runs `/sdlc-pr <N>` in Claude Code (no `.claude/skills/sdlc-pr/SKILL.md`: follows `.sdlc/skills/pr/SKILL.md`): the product owner for `intent:`, `bug:` and `spec:` PRs, the engineer for the rest. With `Change tracking: issues`, name no command: ask Claude Code to work through PR <N>'s findings.
+   - Whoever decides runs `/sdlc-pr <N>` in Claude Code (no `.claude/skills/sdlc-pr/SKILL.md`: follows `.sdlc/skills/pr/SKILL.md`): the product owner for `intent:`, `bug:` and `spec:` PRs, the engineer for the rest. With `Change tracking: issues`, name no command: ask Claude Code to work through PR <N>'s findings. A CI change: "reply in its thread", not "resolve" (#406).
    - Tagging `@claude` on a thread is optional. It hands that finding to the GitHub bot instead, so don't do both for one finding.
 7. Last, the hidden count line from [Posting findings](#posting-findings).
