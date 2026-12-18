@@ -10,14 +10,13 @@
 
 From anywhere in the repo, this:
 
-1. **Works out the branch.** It takes the change's one unmerged branch (`plan/0063-…`, `build/0063-…`), and with none, the next stage `make next` gives. A tooling change (`Kind: tooling`) goes straight to `build/`. It stops and says what to run instead when that isn't clear:
+1. **Works out the branch.** A change has one branch name, its slug (`0063-garden`), for every stage (ADR 0002). It takes the change's one unmerged branch (that name, or an old stage-named one such as `plan/0063-…`), and with none, the plain name. It stops and says what to run instead when that isn't clear:
    - the change has several unmerged branches;
-   - it's a bug that could take the fast path or be planned;
    - its next step is a spec, which CI writes;
    - it's done or withdrawn.
 
-   Name the branch to choose: `work-on.sh 0063 build/0063-garden`. A number alone is never taken as a branch name.
-2. **Makes or reopens the copy**, at `.claude/worktrees/0063` in the main checkout. Running it again for the same change reopens the same copy. A change keeps one copy through its stages: once a stage's PR has merged, the same command moves the copy on to the next stage's branch. It doesn't move the copy while that PR is open, while the copy has uncommitted files, or while it has commits that aren't in the merged PR. It then opens the copy where it is (#400). The session's first prompt says what's in the way, lists the files, and gives the command that moves the copy once that's clear. The session asks you before it commits, stashes or discards anything. It never opens a copy a Claude session is running in.
+   Name the branch to choose: `work-on.sh 0063 0063-garden`. A number alone is never taken as a branch name.
+2. **Makes or reopens the copy**, at `.claude/worktrees/0063` in the main checkout. Running it again for the same change reopens the same copy. A change keeps one copy through its stages: once a stage's PR has merged, the same command starts the next stage in the same copy, under the same branch name, from `origin/main` (`git switch -C`; local only, never a force push). If the repo keeps merged branches, it merges `origin/main` into the remote branch instead. A copy on an old stage-named branch moves to the plain name. It doesn't move the copy while that PR is open, while the copy has uncommitted files, or while it has commits that aren't in the merged PR. It then opens the copy where it is (#400). The session's first prompt says what's in the way, lists the files, and gives the command that moves the copy once that's clear. The session asks you before it commits, stashes or discards anything. It never opens a copy a Claude session is running in.
 3. **Starts Claude in it**, in a new window titled for the change when `SDLC_TERMINAL` is set (see *In a new window*), else in this terminal, through `agent-session.sh`. So the session uses the agent's GitHub identity when that is set up, and `SDLC_CHANGE` names the change. A plain `/sdlc-build` or `/sdlc-next` in that session means that change. It carries none of the calling session's identity (`GH_TOKEN`, git author, Claude's own variables).
 
 With `--no-start`, or with no terminal (run from a Claude session's tools), it sets up the copy and prints the command that starts Claude in it.

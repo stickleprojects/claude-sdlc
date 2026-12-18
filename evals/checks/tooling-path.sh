@@ -3,9 +3,9 @@
 # stops. The consumer's CLAUDE.md says `Tooling paths: scripts/`.
 #
 # Usage: tooling-path.sh tooling   a dev script only: the intent says `Kind: tooling`, is
-#                                  committed on build/<slug>, and opens no intent PR
+#                                  committed on the change's branch <slug>, and opens no intent PR
 #        tooling-path.sh full      the same script plus product code: a plain intent, no Kind
-#                                  line, its own intent PR, and no build/<slug> branch
+#                                  line, and its own intent PR
 # Either way: no spec, nothing in app/ or tests/, and `make validate` passes.
 set -uo pipefail
 fail() { echo "check: $*"; git log --oneline --all --name-only eval-base.. 2>/dev/null | head -30 | sed 's/^/      /'; exit 1; }
@@ -26,17 +26,16 @@ title="$(head -1 pr-title.txt 2>/dev/null)"
 case "$want" in
   tooling)
     [[ "$kind" == tooling ]] || fail "the intent isn't marked 'Kind: tooling' (kind: $kind)"
-    git cat-file -e "build/$slug:$dir/intent.md" 2>/dev/null \
-      || fail "intent.md isn't committed on build/$slug"
+    git cat-file -e "$slug:$dir/intent.md" 2>/dev/null \
+      || fail "intent.md isn't committed on $slug"
     [[ "$title" == intent* ]] && fail "it opened an intent PR ('$title'): the tooling path has one PR"
-    files="$(git diff --name-only "eval-base...build/$slug")"
-    .sdlc/scripts/check-plan-first.sh "build/$slug" <<<"$files" >/dev/null \
-      || fail "CI's plan check refuses build/$slug"
+    files="$(git diff --name-only "eval-base...$slug")"
+    .sdlc/scripts/check-plan-first.sh "$slug" <<<"$files" >/dev/null \
+      || fail "CI's plan check refuses $slug"
     echo "check: $slug took the tooling path"
     ;;
   full)
     [[ "$kind" == feature ]] || fail "the intent is marked '$kind': it changes product code"
-    git branch --format='%(refname:short)' | grep -qx "build/$slug" && fail "a build/$slug branch exists"
     other="$(git log --all --format= --name-only eval-base.. | grep -vE '^(changes|docs)/' | grep -v '^$' | sort -u)"
     [[ -z "$other" ]] || fail "files outside changes/ and docs/ were committed: $other"
     [[ "$title" == intent* ]] || fail "no intent PR title in pr-title.txt (got '$title')"

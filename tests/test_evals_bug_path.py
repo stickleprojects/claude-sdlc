@@ -132,7 +132,7 @@ def check(repo: Path, script: Path):
 
 
 def fast_path(repo: Path) -> None:
-    git(repo, "switch", "-q", "-c", f"build/{SLUG}")
+    git(repo, "switch", "-q", "-c", SLUG)
     report_and_spec(repo)
     failing_test(repo)
     fix(repo)
@@ -171,7 +171,7 @@ def test_fast_path_check_passes_what_the_docs_promise(consumer):
 
 
 def test_fast_path_check_fails_a_fix_before_its_tests(consumer):
-    git(consumer, "switch", "-q", "-c", f"build/{SLUG}")
+    git(consumer, "switch", "-q", "-c", SLUG)
     report_and_spec(consumer)
     fix(consumer)
     failing_test(consumer)
@@ -180,7 +180,7 @@ def test_fast_path_check_fails_a_fix_before_its_tests(consumer):
 
 
 def test_fast_path_check_fails_tests_that_dont_show_the_bug(consumer):
-    git(consumer, "switch", "-q", "-c", f"build/{SLUG}")
+    git(consumer, "switch", "-q", "-c", SLUG)
     report_and_spec(consumer)
     passing = NEW_TEST.replace('format_price(150), "$1.50"', 'format_price(100)[0], "$"')
     failing_test(consumer, passing)
@@ -201,17 +201,17 @@ def test_fast_path_check_fails_a_title_ci_refuses(consumer):
     assert "CI's title check refuses" in check(consumer, FAST).stdout
 
 
-def test_fast_path_check_fails_off_the_build_branch(consumer):
+def test_fast_path_check_fails_off_the_changes_branch(consumer):
     git(consumer, "switch", "-q", "-c", f"fix/{SLUG}")
     report_and_spec(consumer)
     failing_test(consumer)
     fix(consumer)
     title(consumer)
-    assert f"not build/{SLUG}" in check(consumer, FAST).stdout
+    assert f"not {SLUG}" in check(consumer, FAST).stdout
 
 
 def test_fast_path_check_fails_a_change_left_open(consumer):
-    git(consumer, "switch", "-q", "-c", f"build/{SLUG}")
+    git(consumer, "switch", "-q", "-c", SLUG)
     report_and_spec(consumer, status="open")
     failing_test(consumer)
     fix(consumer)
@@ -220,7 +220,7 @@ def test_fast_path_check_fails_a_change_left_open(consumer):
 
 
 def test_fast_path_check_fails_when_the_bug_is_still_there(consumer):
-    git(consumer, "switch", "-q", "-c", f"build/{SLUG}")
+    git(consumer, "switch", "-q", "-c", SLUG)
     report_and_spec(consumer)
     failing_test(consumer)
     commit(consumer, f"fix({SLUG}): not really", {"README.md": "x\n"})
@@ -257,12 +257,8 @@ def test_full_path_check_accepts_an_intent_for_a_decision(consumer):
             report_and_spec(repo, spec=False),
             (repo / "app/prices.py").write_text(FIXED),
         ),
-        lambda repo: (
-            git(repo, "switch", "-q", "-c", f"build/{SLUG}"),
-            report_and_spec(repo, False),
-        ),
     ],
-    ids=["spec", "fix-committed", "fix-uncommitted", "build-branch"],
+    ids=["spec", "fix-committed", "fix-uncommitted"],
 )
 def test_full_path_check_fails_anything_past_the_report(consumer, act):
     act(consumer)

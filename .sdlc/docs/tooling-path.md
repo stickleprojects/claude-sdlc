@@ -42,7 +42,7 @@ What changes is the number of PRs and the spec, not the checks. A tooling PR mee
 | Check | Enforced by | What a developer can't do |
 |---|---|---|
 | Code stays inside the allowlist | CI's `pr-title` check (`check-plan-first.sh`), a required check. It reads `main`'s `CLAUDE.md`. | Touch a file outside `Tooling paths:`, or widen the list in the same PR. With no such line on `main`, a tooling change's code fails. |
-| No code before the plan | The plan-gate hook, and the same CI check | Write code on `build/<slug>` before `plan.md` is committed there |
+| No code before the plan | The plan-gate hook, and the same CI check | Write code on the change's branch before `plan.md` is committed there |
 | The title says it's tooling | CI's `pr-title` check (`check-pr-title.sh`) | Title it anything but `chore(<slug>): …` or `ci(<slug>): …`, so it never shows up under Features or Bug fixes in the release notes |
 | No spec | `make validate` | Add a `spec.md` to a tooling change; give a plan without a spec to a change that isn't tooling |
 | An independent review | The `claude-review` required check | Merge while an Important thread is open. The review checks the code against the plan's Verification rows, and reports a change to product behaviour as Important. |
@@ -52,7 +52,7 @@ What changes is the number of PRs and the spec, not the checks. A tooling PR mee
 ## Where it still relies on judgement
 
 1. **"Changes no product behaviour" is a judgement inside the allowlist.** A script under `scripts/` can still ship something users see: a migration, a data fix, a build step that changes the product. The review reports that as Important, but a person can resolve the thread and merge. Keep the allowlist to paths that really hold only tooling.
-2. **The local hook doesn't check the allowlist.** The plan-gate hook lets code through on `build/<slug>` once the plan is committed. The required CI check is what holds the paths.
+2. **The local hook doesn't check the allowlist.** The plan-gate hook lets code through on the change's branch once the plan is committed. The required CI check is what holds the paths.
 3. **The engineer accepts the intent.** No product owner signs off, because nothing a user sees changes. If your team wants a second person, run the repo in team mode, where every PR needs a code owner's approval.
 
 ## Tightening it

@@ -145,9 +145,9 @@ def test_a_number_takes_the_changes_one_unmerged_branch(world):
 @pytest.mark.parametrize(
     "skill, intent, branch",
     [
-        ("sdlc-plan", "# Garden\n", f"plan/{SLUG}"),
-        ("sdlc-plan", "# Garden\n\nKind: tooling\n", f"build/{SLUG}"),  # the tooling path
-        ("sdlc-build", "# Garden\n", f"build/{SLUG}"),
+        ("sdlc-plan", "# Garden\n", SLUG),
+        ("sdlc-plan", "# Garden\n\nKind: tooling\n", SLUG),  # the tooling path: same name
+        ("sdlc-build", "# Garden\n", SLUG),
     ],
 )
 def test_with_no_branch_it_takes_the_stage_make_next_gives(world, skill, intent, branch):
@@ -163,7 +163,6 @@ def test_with_no_branch_it_takes_the_stage_make_next_gives(world, skill, intent,
 @pytest.mark.parametrize(
     "setup, says",
     [
-        ("bug", "is a bug: the fast path (build) or a plan?"),
         ("spec", "next step is its spec, which CI writes"),
         ("done", "is done: there is nothing to work on"),
         ("withdrawn", "is withdrawn: there is nothing to work on"),
@@ -172,10 +171,7 @@ def test_with_no_branch_it_takes_the_stage_make_next_gives(world, skill, intent,
     ],
 )
 def test_it_stops_when_the_branch_isnt_clear_and_makes_nothing(world, setup, says):
-    if setup == "bug":
-        world.on_main({f"changes/{SLUG}/bug.md": "# Bug\n"})
-        world.next_says("sdlc-plan")
-    elif setup == "two":
+    if setup == "two":
         world.branch(f"plan/{SLUG}")
         world.branch(f"build/{SLUG}")
     elif setup != "unknown":
@@ -237,15 +233,15 @@ def test_it_never_opens_a_copy_a_claude_session_is_running_in(world, tmp_path):
 def test_a_finished_stage_moves_the_copy_on_to_the_next(world):
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     assert on(world.copy) == f"plan/{SLUG}"
     head = git(world.copy, "rev-parse", "HEAD")
     world.next_says("sdlc-build")
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
     result = world.work_on("0063")
     assert result.returncode == 0, result.stderr
-    assert f"moved {world.copy} from plan/{SLUG} to build/{SLUG}" in result.stdout
-    assert on(world.copy) == f"build/{SLUG}"
+    assert f"moved {world.copy} from plan/{SLUG} to {SLUG}" in result.stdout
+    assert on(world.copy) == SLUG
 
 
 @pytest.mark.parametrize(
@@ -260,7 +256,7 @@ def test_an_unfinished_stage_keeps_the_copy_where_it_is_and_still_opens_it(world
     # #400: the copy is the change's, not a stage's: a move it can't make doesn't stop it opening.
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     head = git(world.copy, "rev-parse", "HEAD")
     world.env["GH_PRS"] = json.dumps(
         [
@@ -278,15 +274,15 @@ def test_an_unfinished_stage_keeps_the_copy_where_it_is_and_still_opens_it(world
     # No terminal here, so it prints the command and the first prompt the session gets.
     assert f"SDLC_CHANGE={SLUG}" in result.stdout
     prompt = result.stdout.split("and give it this prompt:", 1)[1]
-    assert f"couldn't move this copy from plan/{SLUG} to build/{SLUG}: {says}" in prompt
-    assert "git switch" in prompt and f"-c build/{SLUG}" in prompt, "how to move it once clear"
+    assert f"couldn't move this copy from plan/{SLUG} to {SLUG}: {says}" in prompt
+    assert "git switch" in prompt and f"-C {SLUG}" in prompt, "how to move it once clear"
     assert ("notes.txt" in prompt) == dirty, "the files in the way"
 
 
 def test_a_copy_that_cant_move_opens_in_a_terminal_with_the_reason_first(world):
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     head = git(world.copy, "rev-parse", "HEAD")
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
     (world.copy / "assets.import").write_text("changed by an editor\n")
@@ -564,7 +560,7 @@ def test_a_window_for_a_copy_that_cant_move_tells_its_session_why(world, tmp_pat
     # #400: the window runs work-on again with the branch asked for, so it finds the same block.
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     head = git(world.copy, "rev-parse", "HEAD")
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
     (world.copy / "assets.import").write_text("changed by an editor\n")
@@ -669,20 +665,20 @@ def test_a_number_skips_a_stage_whose_pr_was_squash_merged(world):
 def test_a_squash_merged_stage_moves_the_copy_on_to_the_next(world):
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
     head = git(world.copy, "rev-parse", "HEAD")
     world.env["GH_PRS"] = json.dumps([{"head": f"plan/{SLUG}", "state": "merged", "oid": head}])
     world.next_says("sdlc-build")
     result = world.work_on("0063")
     assert result.returncode == 0, result.stderr
-    assert on(world.copy) == f"build/{SLUG}"
+    assert on(world.copy) == SLUG
 
 
 def test_commits_after_the_merged_prs_head_still_keep_the_copy_where_it_is(world):
     world.clone()
     world.next_says("sdlc-plan")
-    assert world.work_on("0063").returncode == 0
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
     commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
     head = git(world.copy, "rev-parse", "HEAD")
     commit(world.copy, "more, after the PR merged", {f"changes/{SLUG}/notes.md": "x\n"})
@@ -691,4 +687,91 @@ def test_commits_after_the_merged_prs_head_still_keep_the_copy_where_it_is(world
     result = world.work_on("0063", f"build/{SLUG}")
     assert result.returncode == 0, result.stderr  # it opens where it is (#400)
     assert f"stays on plan/{SLUG}: its commit isn't part of the merged PR" in result.stdout
+    assert on(world.copy) == f"plan/{SLUG}"
+
+
+# --- ADR 0002 (#401): one branch name for every stage -----------------------------------------
+
+
+def merged(branch_oid, head=SLUG):
+    return json.dumps([{"head": head, "state": "merged", "oid": branch_oid}])
+
+
+def main_moves(world):
+    """origin's main moves on, as the merge of a stage's PR does."""
+    commit(world.root, "the plan merged", {"main.txt": "merged\n"})
+    git(world.root, "push", "-q", "origin", "main")
+
+
+def test_the_next_stage_starts_again_from_main_under_the_same_name(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    assert on(world.copy) == SLUG
+    commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
+    world.env["GH_PRS"] = merged(git(world.copy, "rev-parse", "HEAD"))
+    main_moves(world)
+    world.next_says("sdlc-build")
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert f"moved {world.copy} from {SLUG} to {SLUG}" in result.stdout
+    assert on(world.copy) == SLUG
+    assert git(world.copy, "rev-parse", "HEAD") == git(world.root, "rev-parse", "origin/main")
+    assert git(world.copy, "status", "--porcelain") == ""
+
+
+def test_a_plain_branch_with_work_on_it_stays_where_it_is(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
+    head = git(world.copy, "rev-parse", "HEAD")
+    world.env["GH_PRS"] = json.dumps([{"head": SLUG, "state": "open", "oid": head}])
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert git(world.copy, "rev-parse", "HEAD") == head, "not reset"
+    assert "moved" not in result.stdout
+
+
+def test_a_plain_branch_that_a_repo_keeps_after_its_merge_gets_main_merged_in(world):
+    """delete_branch_on_merge off: the remote branch still holds the merged stage, so no force
+    push: the copy carries on from it and merges main."""
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063").returncode == 0
+    commit(world.copy, "the plan", {f"changes/{SLUG}/plan.md": "# Plan\n"})
+    git(world.copy, "push", "-q", "-u", "origin", SLUG)
+    world.env["GH_PRS"] = merged(git(world.copy, "rev-parse", "HEAD"))
+    main_moves(world)
+    world.next_says("sdlc-build")
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert git(world.copy, "merge-base", "--is-ancestor", "origin/main", "HEAD") == ""
+    assert (world.copy / "main.txt").exists() and (world.copy / f"changes/{SLUG}/plan.md").exists()
+
+
+def test_a_copy_on_an_old_stage_name_moves_to_the_plain_name(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
+    head = git(world.copy, "rev-parse", "HEAD")
+    world.env["GH_PRS"] = merged(head, head=f"plan/{SLUG}")
+    world.next_says("sdlc-build")
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert on(world.copy) == SLUG
+
+
+def test_an_unmerged_plain_branch_blocks_the_move_from_an_old_name(world):
+    world.clone()
+    world.next_says("sdlc-plan")
+    assert world.work_on("0063", f"plan/{SLUG}").returncode == 0
+    head = git(world.copy, "rev-parse", "HEAD")
+    git(world.root, "branch", SLUG, head)  # a local branch of the same name, with no merged PR
+    commit_tip = git(world.root, "rev-parse", SLUG)
+    world.env["GH_PRS"] = merged(head, head=f"plan/{SLUG}")
+    world.next_says("sdlc-build")
+    result = world.work_on("0063")
+    assert result.returncode == 0, result.stderr
+    assert git(world.root, "rev-parse", SLUG) == commit_tip, "left alone"
     assert on(world.copy) == f"plan/{SLUG}"

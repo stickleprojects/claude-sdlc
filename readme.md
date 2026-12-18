@@ -288,7 +288,7 @@ Rules that must always hold are enforced by hooks and CI, not left to the model'
 |---|---|
 | The agent can't edit its own hooks (the framework's or the project's), settings, lockfiles or `.env*` | `protect-paths.sh` (PreToolUse on every edit) |
 | No `make deploy-prod`, pushes to `main`, force pushes, merges or approvals | `production-gate.sh` (PreToolUse on every shell command) |
-| No code before the plan: on a change's branch, code waits for a committed `plan.md` (a small bug's `bug.md` and `spec.md` on `build/<slug>` will do), and nothing but docs and artifacts is edited on `main` | `plan-gate.sh` (PreToolUse on every edit; `SDLC_PLAN_GATE=0` overrides), and in CI the `pr-title` job's `check-plan-first.sh`, which fails a change's code PR without its plan |
+| No code before the plan: on a change's branch, code waits for a committed `plan.md` (a small bug's `bug.md` and `spec.md` on the change's branch will do), and nothing but docs and artifacts is edited on `main` | `plan-gate.sh` (PreToolUse on every edit; `SDLC_PLAN_GATE=0` overrides), and in CI the `pr-title` job's `check-plan-first.sh`, which fails a change's code PR without its plan |
 | Edited files are formatted through `make fmt` | `format.sh` (PostToolUse) |
 | A bug's failing test can't be edited once committed | `.sdlc/scripts/tests-locked.sh` |
 | A small bug's failing tests are committed before the fix, or the PR shows them failing on main's code | in CI, the `pr-title` job's `check-tests-first.sh`: on a fast-path bug PR, a `test(<slug>): …` commit before the first one that changes code, or a `## Tests not committed first` section in the PR body |

@@ -1,6 +1,6 @@
 # Stage 2 (Design), automated: when an accepted intent.md (or bug.md) merges to main, generate
 # spec.md and open it as a PR for the product owner. The agent never commits to main.
-# One PR per change, from branch spec/<slug>: a change whose spec PR is still open is skipped,
+# One PR per change, from the change's branch <slug> (ADR 0002; spec/<slug> before): a change whose spec PR is still open is skipped,
 # so intents merged close together never regenerate (and leave stale) each other's spec.
 name: Spec from intent
 

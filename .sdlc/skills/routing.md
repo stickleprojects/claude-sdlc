@@ -25,10 +25,10 @@ Each line is `slug  stage  next-skill  detail`, for example `0002-breadcrumbs  p
 
 Then check what isn't on main yet:
 
-- **Open PRs:** `gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[] | "\(.number)\t\(.head.ref)\t\(.title)"'`. A PR belongs to a change when its branch or title carries the slug (`spec/0002-breadcrumbs`, `plan(0002-breadcrumbs): …`, `build/0002-breadcrumbs`).
-- **A build under way:** a branch `origin/build/<slug>`. On it, `make next CHANGE=<slug>` (without `REF`) reads its build.md.
-- **A merged fast-path bug** (bug.md and spec.md, no plan.md): `make next` shows it `done` when the PR that merged from `build/<slug>` (or the squashed `fix(<slug>): … (#N)`) brought its `spec.md` with it (#148). A bug report merged on its own never counts.
-- **A merged build without build.md** (a small build): `make next` reads it from main's history, as the merge commit `Merge pull request #N from <owner>/build/<slug>`, or the squashed PR title `feat(<slug>): … (#N)`, and shows it `done` (#122). In a repo that rebase-merges neither exists. There, `gh api 'repos/{owner}/{repo}/pulls?state=closed&head={owner}:build/<slug>'` with `merged_at` set means it's done.
+- **Open PRs:** `gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[] | "\(.number)\t\(.head.ref)\t\(.title)"'`. A PR belongs to a change when its branch or title carries the slug (`0002-breadcrumbs`, `plan(0002-breadcrumbs): …`; the old `spec/0002-breadcrumbs` and `build/0002-breadcrumbs` too).
+- **A build under way:** a branch `origin/<slug>` (or the old `origin/build/<slug>`) with code on it. On it, `make next CHANGE=<slug>` (without `REF`) reads its build.md.
+- **A merged fast-path bug** (bug.md and spec.md, no plan.md): `make next` shows it `done` when the PR that merged from `<slug>` or the old `build/<slug>` (or the squashed `fix(<slug>): … (#N)`) brought its `spec.md` with it (#148). A bug report merged on its own never counts.
+- **A merged build without build.md** (a small build): `make next` reads it from main's history, as the merge commit `Merge pull request #N from <owner>/<slug>` (or the old `build/<slug>`; a merge from `<slug>` counts only when it brought code or set change.toml `done`), or the squashed PR title `feat(<slug>): … (#N)`, and shows it `done` (#122). In a repo that rebase-merges neither exists. There, `gh api 'repos/{owner}/{repo}/pulls?state=closed&head={owner}:<slug>'` with `merged_at` set means it's done.
 
 ## 2. Pick the change
 
@@ -45,11 +45,11 @@ Then check what isn't on main yet:
 | `intent.md` with `Kind: tooling`, no plan | | a tooling change (#221): no spec, so plan it, then build it in the same PR | `/sdlc-plan` |
 | `intent.md` or `bug.md`, no spec | | the spec workflow opens a spec PR when it merges; if none appeared, write it (the internal `sdlc-spec` skill) | `sdlc-spec` |
 | | spec PR | the product owner works through its review | `/sdlc-pr` |
-| `bug.md` and `spec.md` on `build/<slug>`, nothing on main | | a bug on the fast path: finish the fix, then the PR | `/sdlc-build` |
+| `bug.md` and `spec.md` on the change's branch, nothing on main | | a bug on the fast path: finish the fix, then the PR | `/sdlc-build` |
 | | fast-path `fix(<slug>)` PR | both walkthroughs: the product owner for the bug and spec, then the engineer for the code | `/sdlc-pr` |
 | `spec.md`, no plan | | plan it | `/sdlc-plan` |
 | | plan PR | the engineer works through its review | `/sdlc-pr` |
-| `plan.md` | maybe `build/<slug>` | build it (approve build.md first if it's a draft) | `/sdlc-build` |
+| `plan.md` | maybe the change's branch | build it (approve build.md first if it's a draft) | `/sdlc-build` |
 | | build PR | the engineer works through its review | `/sdlc-pr` |
 | build merged | | nothing: done | |
 | `Withdrawn:` line | | nothing: binned | |
@@ -74,7 +74,7 @@ Say in one line where it is and what comes next, then ask with AskUserQuestion, 
 
 ## Getting onto the stage's branch
 
-A change keeps one copy through its stages; only the branch changes. Before writing, be on the skill's `<stage>/<slug>` (tooling and fast-path work stays on `build/<slug>`). Coming from another branch: fetch, then stop and ask if there are uncommitted files or commits that no merged PR holds. Otherwise switch to the branch if it exists, else create it from `origin/main`. If another worktree has it checked out, say where and stop; never force it. <!-- rule: routing.stage-branch -->
+A change keeps one copy and one branch name, its slug (`0007-early-export`), through every stage (ADR 0002); each stage's PR comes from it and merges to main. Before writing, be on that branch. Fetch first, then stop and ask if there are uncommitted files or commits that no merged PR holds. If the branch's last PR has merged, start the next stage from main under the same name: `git switch -C <slug> origin/main` (local only; never force-push). When the remote branch still holds the merged stage (the repo keeps merged branches), switch to it and `git merge origin/main` instead. If the branch has unmerged work, switch to it. If another worktree has it checked out, say where and stop; never force it. An old stage-named branch (`plan/<slug>`) still works for a release or two: don't create new ones. <!-- rule: routing.stage-branch -->
 
 ## Going back and pushback
 
