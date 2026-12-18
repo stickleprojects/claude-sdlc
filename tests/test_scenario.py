@@ -1412,6 +1412,40 @@ def test_next_shows_a_merged_small_build_as_done_in_consumer(consumer):
     assert "0001-tidy\tplan\tdone\tbuilt and merged (#3)" in make(consumer, "next").stdout
 
 
+def test_a_change_keeps_one_branch_name_through_its_stages_in_consumer(consumer):
+    """ADR 0002 (#401): the plan and the build both come from `0001-tidy`, so a merge from that
+    name is the build only when it brought code. CI's plan check holds the plain name."""
+    folder = consumer / "changes" / "0001-tidy"
+    for name in CHAIN:
+        if name == "plan.md":
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("# T\n\n" + artifact(CHAIN[name]))
+    commit(consumer, "spec(0001-tidy): the spec")
+    git(consumer, "checkout", "-q", "-b", "0001-tidy")
+    (folder / "plan.md").write_text("# T\n\n" + artifact(CHAIN["plan.md"]))
+    commit(consumer, "plan(0001-tidy): plan it")
+    git(consumer, "checkout", "-q", "main")
+    merge = ["merge", "-q", "--no-ff", "-m"]
+    git(consumer, *merge, "Merge pull request #2 from o/0001-tidy", "0001-tidy")
+    assert "0001-tidy\tplan\tsdlc-build\tbuild it" in make(consumer, "next").stdout, "not built"
+
+    git(consumer, "checkout", "-q", "-B", "0001-tidy", "main")  # the next stage, same name
+    plan_first = [".sdlc/scripts/check-plan-first.sh", "0001-tidy"]
+    held = run(plan_first, cwd=consumer, input="src.txt\n")
+    assert held.returncode == 1 and "marks it done" in held.stdout, "a build says done"
+    done = Meta("0001", "0001-tidy", "T", "done").render()
+    commit(
+        consumer,
+        "feat(0001-tidy): tidy",
+        {"src.txt": "tidy\n", "changes/0001-tidy/change.toml": done},
+    )
+    assert run(plan_first, cwd=consumer, input="src.txt\n").returncode == 0
+    git(consumer, "checkout", "-q", "main")
+    git(consumer, *merge, "Merge pull request #3 from o/0001-tidy", "0001-tidy")
+    assert "0001-tidy\tplan\tdone\tbuilt and merged (#3)" in make(consumer, "next").stdout
+
+
 def test_next_shows_a_merged_fast_path_bug_as_done_in_consumer(consumer):
     """#148, #160: a fast-path bug's one PR brings its spec.md with the fix, and no plan.md."""
     folder = consumer / "changes" / "0002-crash"

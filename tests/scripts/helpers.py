@@ -26,7 +26,7 @@ FAKE_GH = r"""#!/usr/bin/env bash
 # Records each call; answers from $FAKE_GH_DIR/<name> files keyed by what the call asks for.
 echo "$*" >> "$FAKE_GH_DIR/calls"
 case "$*" in
-  *"head=$OWNER:spec/"*)
+  *"head=$OWNER:"*)
     all="$*"; branch="${all#*head=$OWNER:}"; branch="${branch%% *}"
     f="$FAKE_GH_DIR/open-${branch//\//_}"; [[ -f "$f" ]] && cat "$f"
     [[ -f "$FAKE_GH_DIR/fail" ]] && exit 1 ;;

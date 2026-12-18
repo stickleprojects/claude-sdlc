@@ -82,10 +82,9 @@ def test_new_prints_the_path_then_the_slug_with_its_number(
     assert main(["--root", str(tmp_path), "new", "--type", "bug", "price-decimals"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         str(tmp_path / "changes" / "0001-add-login" / "intent.md"),
-        "slug: 0001-add-login (its branches: build/0001-add-login, plan/0001-add-login, …)",
+        "slug: 0001-add-login (its branch, for every stage: 0001-add-login)",
         str(tmp_path / "changes" / "0002-price-decimals" / "bug.md"),
-        "slug: 0002-price-decimals"
-        " (its branches: build/0002-price-decimals, plan/0002-price-decimals, …)",
+        "slug: 0002-price-decimals (its branch, for every stage: 0002-price-decimals)",
     ]
 
 

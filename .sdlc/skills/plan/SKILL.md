@@ -14,7 +14,7 @@ Follow `.sdlc/skills/routing.md`. The candidates are the changes whose next step
 
 ## 2. Plan it in plan mode
 
-Get onto `plan/<slug>` before saving (*Getting onto the stage's branch* in `.sdlc/skills/routing.md`).
+Get onto the change's branch `<slug>` before saving (*Getting onto the stage's branch* in `.sdlc/skills/routing.md`).
 
 Planning happens in plan mode, with the change's `intent.md` (or `bug.md`) and `spec.md`. If this session isn't in plan mode, enter it (or ask the person to press Shift+Tab until it says plan mode). Read CLAUDE.md, the intent or bug, the spec, the code involved and every architecture decision record in `docs/adr/` (if there are any), then propose the plan. The engineer iterates with you until it can be implemented, then approves it.
 
@@ -55,6 +55,6 @@ Once the plan is approved:
 4. Under **Verification**, name the kinds of work this change is in the `- **Definition of done:**` line: read `.sdlc/templates/definition-of-done.md` and the repo's `docs/definition-of-done.md` (its rows replace the template's), and name every kind that fits, not the fewest. Then map each acceptance criterion from `spec.md`, and each requirement clause it doesn't fully test, to an exact command and its expected result, and show how each named row is met. What a named row asks for that the plan won't do goes under **Descopes**, approved. <!-- rule: plan.verification -->
 5. For a bug fix (a change that starts from `bug.md`, or any fix), the first step is a failing test committed on its own, one per acceptance criterion in the short spec, with the message `test(<slug>): failing test for <symptom>`. Once that commit is on the branch, the files it touched lock automatically for a change with `bug.md` (`.sdlc/scripts/tests-locked.sh`), so the failing test can't be edited; new tests in other files still can. Nobody needs to set `SDLC_LOCK_TESTS=1`. <!-- rule: plan.bug-failing-test-first -->
 6. Size the steps to the change. A small change (a message, a one-line fix) needs one to three steps, not a breakdown: `/sdlc-build` builds a plan that small in one session.
-7. Run `make validate`, then commit `plan.md` alone on `plan/<slug>`, push, and open its PR titled `plan(<slug>): <summary>`. No code is written before it merges. Follow the `sdlc-agent-identity` skill for the commit trailer and PR signature. <!-- rule: plan.no-code-before-merge -->
+7. Run `make validate`, then commit `plan.md` alone on `<slug>`, push, and open its PR titled `plan(<slug>): <summary>`. No code is written before it merges. Follow the `sdlc-agent-identity` skill for the commit trailer and PR signature. <!-- rule: plan.no-code-before-merge -->
 
 Then tell the engineer: once the plan PR merges, run `/sdlc-build` (`/sdlc-pr` handles its review first). `/sdlc-build` carries on in this copy of the code (type `/clear` first, so the build works from plan.md): in one session for a small plan, or milestone by milestone from an approved `build.md` for a larger one. It finishes with `make local-check` and the `sdlc-verifier` subagent before opening a PR.

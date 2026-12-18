@@ -6,7 +6,7 @@ is written. After that, each session checks the previous one (committed, pushed,
 before starting its own milestone. -->
 
 - **Change:** `changes/<slug>/` ([spec](spec.md), [plan](plan.md))
-- **Branch:** `build/<slug>`
+- **Branch:** `<slug>`
 - **Built against:** `origin/main` at `<sha>` (<date>)
 - **Coverage:** `make coverage`, run by `make local-check` <!-- or "in CI" when the Local check line leaves it out -->; <suite>: <thresholds, e.g. 90% lines, 80% branches>, one per suite
 - **First demo:** after M<n>: <what a person can first see or click> <!-- or "none: backend only", with the reason -->

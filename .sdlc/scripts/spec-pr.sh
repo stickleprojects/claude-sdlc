@@ -3,13 +3,13 @@
 #
 # Usage: .sdlc/scripts/spec-pr.sh pending
 #          Print each change folder that needs a spec: it has intent.md or bug.md, has no
-#          spec.md here, and has no open PR from its branch spec/<slug>. A change whose spec PR
+#          spec.md here, and has no open PR from its branch (<slug>, or the old spec/<slug>). A change whose spec PR
 #          is already open is skipped, so a second run never regenerates (and makes stale) a
 #          spec someone is reviewing. A tooling change (#221, `Kind: tooling` in its intent.md)
 #          is skipped too: it has no spec, and its plan carries the acceptance checks. So is a
 #          withdrawn change (#286: a `Withdrawn:` line, or change.toml says so): it's binned.
 #        .sdlc/scripts/spec-pr.sh open <change-dir>...
-#          For each folder with a generated spec.md: commit it alone on spec/<slug> (from the
+#          For each folder with a generated spec.md: commit it alone on the change's branch <slug> (from the
 #          current commit), push, open a PR named after the slug, and close any older
 #          run-numbered spec PR (spec/<digits>) that carried the same change as superseded.
 #          Then .sdlc/scripts/auto-merge.sh turns on auto-merge where the repo opted in (#89).
@@ -43,7 +43,8 @@ pending() {
       echo "skip $d: a tooling change, which has no spec" >&2
       continue
     fi
-    n="$(open_pr_from "spec/$slug")"
+    n="$(open_pr_from "$slug")"
+    [[ -n "$n" ]] || n="$(open_pr_from "spec/$slug")"  # the old stage-named branch (ADR 0002)
     if [[ -n "$n" ]]; then
       echo "skip $d: spec PR #$n is already open" >&2
       continue
@@ -86,7 +87,7 @@ open_prs() {
     slug="${d#changes/}"
     kind=intent
     [[ -f "$d/bug.md" ]] && kind=bug
-    branch="spec/$slug"
+    branch="$slug"
     git switch -q -C "$branch" "$base"
     git add -- "$d/spec.md"
     git commit -q -m "spec($slug): generate from accepted $kind"

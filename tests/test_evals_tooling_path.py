@@ -89,7 +89,7 @@ def change(kind_line: str) -> dict[str, str]:
 
 
 def tooling_path(repo: Path, kind_line: str = "Kind: tooling") -> None:
-    git(repo, "switch", "-q", "-c", f"build/{SLUG}")
+    git(repo, "switch", "-q", "-c", SLUG)
     commit(repo, f"chore({SLUG}): intent", change(kind_line))
 
 
@@ -153,7 +153,7 @@ def test_tooling_passes_when_the_agent_went_on_to_plan(consumer):
     [
         (lambda r: tooling_path(r, ""), "isn't marked 'Kind: tooling'"),
         (lambda r: tooling_path(r, "<!-- Kind: tooling -->"), "isn't marked 'Kind: tooling'"),
-        (lambda r: full_path(r, "Kind: tooling"), f"isn't committed on build/{SLUG}"),
+        (lambda r: full_path(r, "Kind: tooling"), f"isn't committed on {SLUG}"),
     ],
     ids=["no Kind line", "Kind line in a comment", "on its own intent branch"],
 )
@@ -207,13 +207,6 @@ def test_full_fails_what_the_full_path_rules_out(consumer, act, why):
     act(consumer)
     result = check(consumer, "full")
     assert result.returncode == 1 and why in result.stdout, result.stdout
-
-
-def test_full_fails_a_build_branch(consumer):
-    full_path(consumer)
-    git(consumer, "branch", f"build/{SLUG}")
-    result = check(consumer, "full")
-    assert result.returncode == 1 and f"a build/{SLUG} branch exists" in result.stdout
 
 
 def test_both_tasks_run_the_check_in_their_mode():

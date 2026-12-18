@@ -28,7 +28,7 @@ To list what isn't done: `make next REF=origin/main OPEN=1`, or `grep -l 'status
 | A change starts | `make new-change` writes the file as `open`, at stage `intent` (or `bug`) | |
 | Each stage's PR | sets `stage` to the stage it delivers (`make sync-changes CHANGE=<slug> FIX=1` reads it from the files) | CI's `pr-title` check (`check-stage.sh`), below |
 | The heading changes | the intent skill runs `make sync-changes CHANGE=<slug> FIX=1` | `make validate` |
-| The build PR | the build skill sets `done` (and with it stage `build`), so merging makes it true | CI's `pr-title` check, on `build/<slug>` PRs with code |
+| The build PR | the build skill sets `done` (and with it stage `build`), so merging makes it true | CI's `pr-title` check, on PRs with code from the change's branch |
 | A withdrawal PR | adds the `Withdrawn:` line and sets `withdrawn` | `make validate` |
 | A roadmap row changes | the row and the status must agree | `make validate` |
 | The build PR is reverted | the revert takes the status back to `open` | |

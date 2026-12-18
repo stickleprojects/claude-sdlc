@@ -4,7 +4,8 @@
 #
 # Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window | --here] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
 #   .sdlc/scripts/work-on.sh 0063                        the change's branch, worked out
-#   .sdlc/scripts/work-on.sh 0063 build/0063-garden      that branch
+#   .sdlc/scripts/work-on.sh 0063 0063-garden            that branch (or an old stage-named one,
+#                                                        build/0063-garden)
 #   --no-start      set up the copy and print how to start Claude in it
 #   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389): the default
 #                   when SDLC_TERMINAL is set (#398)
@@ -12,13 +13,16 @@
 #   --prompt, --prompt-file (- reads stdin): the new session starts on that text at once, as when a
 #                   session hands over work the person asked it to start
 #
-# The copy is .claude/worktrees/<number>, in the main checkout. A change keeps it through its
-# stages: when a stage's PR has merged, the same command moves it to the next stage's branch. When it
+# A change has one branch name, its slug (0063-garden), for every stage (ADR 0002, #401): each
+# stage's PR comes from it and merges to main. The copy is .claude/worktrees/<number>, in the main
+# checkout. When a stage's PR has merged, the same command resets the copy's branch to origin/main
+# under the same name (git switch -C), never a force push. The old stage-named branches
+# (plan/0063-garden) still work for a transition: a copy on one moves to the plain name. When it
 # can't move yet (uncommitted files, the PR still open, …), it opens the copy where it is, and the
 # session's first prompt says what's in the way and how to move it once that's clear (#400).
-# The branch for a number alone is the change's one unmerged branch, else the next stage `make
-# next` gives. Anything unclear stops with what to run instead: several branches, a bug that could
-# take the fast path or be planned, a spec CI writes, a change that's done. A number alone never
+# The branch for a number alone is the change's one unmerged branch, else its plain name (the next
+# stage is `make next`'s to say). Anything unclear stops with what to run instead: several
+# branches, a spec CI writes, a change that's done. A number alone never
 # becomes a branch name. It never opens a copy a Claude session is running in.
 #
 # Claude starts in a new window titled for the change when SDLC_TERMINAL is set, as new-worktree did
@@ -89,8 +93,8 @@ done
 if ((start && !here)) && [[ -n "${SDLC_TERMINAL:-}" ]]; then window=1; fi
 number="${args[0]}" branch="${args[1]:-}"
 [[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
-if [[ -n "$branch" && ! "$branch" =~ ^(intent|spec|plan|build)/$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-  echo "work-on: $branch isn't a branch of change $number (<stage>/$number-<title>)" >&2
+if [[ -n "$branch" && ! "$branch" =~ ^((intent|spec|plan|build)/)?$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+  echo "work-on: $branch isn't a branch of change $number ($number-<title>)" >&2
   exit 2
 fi
 ((start == 1)) || [[ -z "$prompt_file" ]] || { echo "work-on: --no-start starts no session to give the prompt to" >&2; exit 2; }
@@ -142,7 +146,7 @@ if [[ -z "$branch" ]]; then
   while IFS= read -r b; do found+=("$b"); done < <({
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=2)' refs/heads
       git -C "$root" for-each-ref --no-merged=origin/main --format='%(refname:lstrip=3)' refs/remotes/origin
-    } | grep -E "^(intent|spec|plan|build)/$number-" | sort -u)
+    } | grep -E "^((intent|spec|plan|build)/)?$number-" | sort -u)
   # A squash merge leaves no ancestry on main (#388): a branch whose tip is in a merged PR's head
   # is merged too. When the PRs can't be read, the branch stays, as before.
   if ((${#found[@]} > 0)); then
@@ -164,17 +168,11 @@ if [[ -z "$branch" ]]; then
       || stop "there's no change $number on main" "a new change starts with /sdlc-intent (or make new-change NAME=<title>)"
     IFS=$'\t' read -r slug _ skill detail <<<"$line"
     [[ "$slug" =~ ^$number-[a-z0-9-]+$ ]] || stop "can't read make next for $number: $line"
+    # The branch has no stage in it (ADR 0002), so a bug that could take the fast path or be planned
+    # is no longer a choice here: the session that owns the stage's skill makes it.
     case "$skill" in
-      sdlc-build) branch="build/$slug" ;;
-      sdlc-plan)
-        if git -C "$root" cat-file -e "origin/main:changes/$slug/bug.md" 2>/dev/null; then
-          stop "$slug is a bug: the fast path (build) or a plan?" "name one: work-on.sh $number build/$slug, or plan/$slug"
-        fi
-        branch="plan/$slug"
-        if git -C "$root" show "origin/main:changes/$slug/intent.md" 2>/dev/null | grep '^Kind: tooling' >/dev/null; then
-          branch="build/$slug"
-        fi ;;
-      sdlc-spec) stop "$slug's next step is its spec, which CI writes from the intent" "or name the branch: work-on.sh $number spec/$slug" ;;
+      sdlc-build | sdlc-plan) branch="$slug" ;;
+      sdlc-spec) stop "$slug's next step is its spec, which CI writes from the intent" "or name the branch: work-on.sh $number $slug" ;;
       done | withdrawn | "") stop "$slug is ${skill:-done}${detail:+: $detail}: there is nothing to work on" ;;
       *) stop "$slug: $skill${detail:+ ($detail)}" "name the branch: work-on.sh $number <branch>" ;;
     esac
@@ -185,8 +183,20 @@ echo "work-on: $slug on $branch"
 
 # Where the branch is checked out already: open it there.
 used="$(awk -v b="branch refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0==b{print p}' <<<"$list")"
-if [[ -n "$used" ]]; then
+plain=0
+[[ "$branch" != */* ]] && plain=1
+# The plain name carries every stage (ADR 0002), so a branch whose commits are all in a merged PR
+# is finished, not current: its next stage starts again from main under the same name.
+finished() {  # <ref>: a branch or remote-tracking ref whose tip is part of a merged PR
+  local tip
+  tip="$(git -C "$root" rev-parse --verify --quiet "$1" || true)"
+  [[ -n "$tip" ]] && merged_pr_has "$branch" "$tip"
+}
+if [[ -n "$used" && "$used" != "$path" ]]; then
   refuse_if_busy "$used"
+  path="$used"
+elif [[ -n "$used" ]] && ! { ((plain)) && finished "refs/heads/$branch"; }; then
+  refuse_if_busy "$used"  # the copy is on this branch, and it has work on it
   path="$used"
 elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
   # The change's copy from an earlier stage moves on only when that stage is finished. Until then
@@ -194,7 +204,19 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
   old="$(git -C "$path" branch --show-current)"
   refuse_if_busy "$path"
   # The command that moves it, for git -C "$path" now or for the session later.
-  if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
+  after=()  # run once the move is made
+  if ((plain)) && git -C "$root" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+    # The remote branch still holds the merged stage (the repo keeps merged branches): carry on
+    # from it by merging main, never a force push (ADR 0002).
+    if [[ "$old" == "$branch" ]]; then
+      move=(merge --no-edit origin/main)
+    else
+      move=(switch --track -c "$branch" "origin/$branch")
+      after=(merge --no-edit origin/main)
+    fi
+  elif ((plain)); then
+    move=(switch -C "$branch" origin/main)
+  elif git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
     move=(switch "$branch")
   elif git -C "$root" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
     move=(switch --track -c "$branch" "origin/$branch")
@@ -228,8 +250,14 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
     done
     ((inpr)) || blocked="its commit isn't part of the merged PR"
   fi
+  if [[ -z "$blocked" && "$plain" == 1 && "$old" != "$branch" ]] \
+    && git -C "$root" show-ref --verify --quiet "refs/heads/$branch" && ! finished "refs/heads/$branch"; then
+    blocked="a branch $branch already exists with work that hasn't merged"
+  fi
   if [[ -z "$blocked" ]]; then
-    git -C "$path" switch --quiet "${move[@]:1}"
+    git -C "$path" "${move[@]}" >/dev/null
+    ((${#after[@]} == 0)) || git -C "$path" "${after[@]}" >/dev/null \
+      || stop "the move to $branch is half made: git ${after[*]} failed in $path" "resolve it there"
     echo "work-on: moved $path from $old to $branch"
   else
     target="$branch"
@@ -247,13 +275,24 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
       printf ' a change an editor or a tool made may still be wanted.'
       printf ' Once it'"'"'s clear, move the copy with: git'
       printf ' %q' "${move[@]}"
+      ((${#after[@]} == 0)) || { printf ', then git'; printf ' %q' "${after[@]}"; }
       printf '\n'
     )"
   fi
 elif [[ -e "$path" ]] && [[ -n "$(ls -A "$path" 2>/dev/null)" || ! -d "$path" ]]; then
   stop "$path exists and isn't this change's copy" "move it away, or name another branch"
 else
-  if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
+  if ((plain)) && git -C "$root" show-ref --verify --quiet "refs/heads/$branch" \
+    && finished "refs/heads/$branch"; then
+    # The plain name's last stage merged: start the next from main under the same name.
+    git -C "$root" worktree add --quiet -B "$branch" "$path" origin/main
+  elif ((plain)) && ! git -C "$root" show-ref --verify --quiet "refs/heads/$branch" \
+    && finished "refs/remotes/origin/$branch"; then
+    # A repo that keeps merged branches: carry on from the remote one by merging main (ADR 0002).
+    git -C "$root" worktree add --quiet --track -b "$branch" "$path" "origin/$branch"
+    git -C "$path" merge --quiet --no-edit origin/main \
+      || stop "the merge of main into $branch failed in $path" "resolve it there"
+  elif git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
     git -C "$root" worktree add --quiet "$path" "$branch"
   elif git -C "$root" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
     git -C "$root" worktree add --quiet --track -b "$branch" "$path" "origin/$branch"

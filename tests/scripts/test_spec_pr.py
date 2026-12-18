@@ -12,6 +12,16 @@ def test_spec_pr_pending_skips_changes_with_an_open_spec_pr(spec_repo):
     assert "spec PR #18 is already open" in result.stderr
 
 
+def test_spec_pr_pending_skips_a_change_whose_own_branch_has_an_open_pr(spec_repo):
+    """ADR 0002: the change's branch carries every stage, so an open PR from it is its spec."""
+    repo, _, state, env = spec_repo
+    (state / "open-0001-a").write_text("19\n")
+    result = spec_pr(repo, env, "pending")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["changes/0002-b"]
+    assert "#19 is already open" in result.stderr
+
+
 def test_spec_pr_pending_fails_when_github_errors(spec_repo):
     # Treating an API error as "no open PR" would open a duplicate.
     repo, _, state, env = spec_repo
@@ -27,7 +37,7 @@ def test_spec_pr_open_pushes_one_branch_per_change_named_after_it(spec_repo):
     result = spec_pr(repo, env, "open", "changes/0001-a", "changes/0002-b")
     assert result.returncode == 0, result.stderr
     for slug, kind in [("0001-a", "intent"), ("0002-b", "bug")]:
-        files = git(remote, "show", "--name-only", "--format=%s", f"spec/{slug}").splitlines()
+        files = git(remote, "show", "--name-only", "--format=%s", slug).splitlines()
         assert files[0] == f"spec({slug}): generate from accepted {kind}"
         assert [f for f in files[1:] if f] == [f"changes/{slug}/spec.md"]
     calls = (state / "calls").read_text()

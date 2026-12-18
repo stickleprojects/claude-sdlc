@@ -10,7 +10,7 @@ How much ceremony a build gets depends on its size:
 
 Milestones are sessions, not PRs. Every build, small or large, ends in exactly one PR. <!-- rule: build.one-pr -->
 
-For a large build the chat holds nothing between sessions. All state lives in git: the branch `build/<slug>` and `changes/<slug>/build.md`.
+For a large build the chat holds nothing between sessions. All state lives in git: the change's branch `<slug>` (ADR 0002; the old `build/<slug>` still works) and `changes/<slug>/build.md`.
 
 ## Ways this skill runs
 
@@ -38,13 +38,13 @@ Ask whenever something is ambiguous, but **one decision at a time**. Use AskUser
   - Commits that only change build.md: `chore(<slug>): <what>`.
 
   These messages reach `main` when the PR merges with a merge commit. That's why they don't use `build(...)`, which in conventional commits means build-system changes.
-- **Merge, never rebase, on `build/<slug>`.** build.md records commit shas, and a rebase rewrites them all, so every `done` milestone would reopen. Bring in `origin/main` with `git merge`. <!-- rule: build.merge-never-rebase -->
+- **Merge, never rebase, on the change's branch.** build.md records commit shas, and a rebase rewrites them all, so every `done` milestone would reopen. Bring in `origin/main` with `git merge`. <!-- rule: build.merge-never-rebase -->
 - **Bug fixes: the failing test comes first, then it's locked.** If the plan's first step is a failing test (per the `sdlc-plan` skill): <!-- rule: build.failing-test-locked -->
   1. The first commit is the failing test on its own: `test(<slug>): failing test for <symptom>`. Push it. For a change with `bug.md`, that commit locks the files it touched: the protect-paths hook asks `.sdlc/scripts/tests-locked.sh` on every edit. New tests in other files (coverage, regression guards) can still be written.
   2. Those test files must not change. In a large build, record them in build.md's **Locked tests** line (`<sha>`: the files) and add `git diff --exit-code <sha> -- <files>` to the **Done when** of every milestone. The checks then catch an edit in every later session, whatever the session's environment.
   3. In a small build, run that same `git diff --exit-code` before opening the PR.
   4. If the repo has its own lock as well (a mechanism CLAUDE.md names), use it too. The `git diff` check also catches an edit made some other way than the edit tools, such as `sed`. If the test itself is wrong, stop and ask; never edit it to get past the check.
-- **If a bug's failing tests weren't committed first** (a pushed commit holds them with the fix): never rewrite the branch. Show they fail without the fix: `d="$(mktemp -d)"; git worktree add --detach "$d" origin/main; git -C "$d" checkout build/<slug> -- <test files>`, run each criterion's test in `$d`, then remove the worktree. Each must fail there; one that passes doesn't show the bug, so fix it. In the PR body, with the deviations, add `## Tests not committed first`: how it happened, then each command and its failure output. <!-- rule: build.tests-not-first -->
+- **If a bug's failing tests weren't committed first** (a pushed commit holds them with the fix): never rewrite the branch. Show they fail without the fix: `d="$(mktemp -d)"; git worktree add --detach "$d" origin/main; git -C "$d" checkout <slug> -- <test files>`, run each criterion's test in `$d`, then remove the worktree. Each must fail there; one that passes doesn't show the bug, so fix it. In the PR body, with the deviations, add `## Tests not committed first`: how it happened, then each command and its failure output. <!-- rule: build.tests-not-first -->
 - **Flaky tests are bugs. Fix them; don't rerun past them.** A test is flaky if it fails and then passes on a rerun with no change, or passes on its own but fails in the full suite. When you see one: <!-- rule: build.flaky-tests -->
   1. **Reproduce it.** Run it repeatedly, for example 20 times: on its own, in the full suite, and under load (parallel workers, a cold cache).
   2. **Find the cause.** Usually timing (real timers, sleeps, tight timeouts), state shared between tests, the real clock, async work that isn't awaited, network, or a cold cache.
@@ -57,7 +57,7 @@ Ask whenever something is ambiguous, but **one decision at a time**. Use AskUser
   - **Below a threshold: write the missing tests.** Never lower a threshold or add an exclusion to get green. Generated code, test helpers and the tests themselves may be excluded; record each exclusion as a deviation with `Engineer decides: yes`. <!-- rule: build.never-lower-threshold -->
 - **Stay inside the current unit.** Don't start the next milestone, even with time left. <!-- rule: build.one-unit -->
 - **If context is getting heavy before a milestone is done:** commit and push what is finished and tested, write precise notes in build.md (what's done, what's next, any decision half-made), leave the milestone `in progress`, and stop. On a change with `bug.md`, the failing tests get their own `test(<slug>): …` commit before any checkpoint holds the fix: never checkpoint them together. <!-- rule: build.checkpoint -->
-- **Open the PR with `gh api`** (REST, as the `sdlc-agent-identity` skill says): `gh api repos/{owner}/{repo}/pulls -f title=… -f head=build/<slug> -f base=main -f body=…`, and check the result.
+- **Open the PR with `gh api`** (REST, as the `sdlc-agent-identity` skill says): `gh api repos/{owner}/{repo}/pulls -f title=… -f head=<slug> -f base=main -f body=…`, and check the result.
 
 ## 1. Work out which change to build
 
@@ -66,13 +66,13 @@ Ask whenever something is ambiguous, but **one decision at a time**. Use AskUser
 3. **If none was named, run `.sdlc/scripts/current-change.sh` first** and follow routing's *Pick the change*: build the change it prints without asking, saying which. If it isn't ready to build, say why, as in step 2.
 4. **Otherwise, list the candidates.** A candidate is a folder `changes/<slug>/` where all of these hold:
    - `plan.md` exists on `origin/main`;
-   - no merged PR has come from `build/<slug>`. Check with `gh api 'repos/{owner}/{repo}/pulls?state=closed&head={owner}:build/<slug>'` and look at `merged_at`.
+   - its build hasn't merged: `changes/<slug>/change.toml` on `origin/main` doesn't say `done`. For a change from before #272, with no `stage`, no merged PR from `build/<slug>` or from `<slug>` that brought code: check with `gh api 'repos/{owner}/{repo}/pulls?state=closed&head={owner}:<slug>'` and look at `merged_at` and the PR's files (the one name also carried the intent and plan PRs).
 
-   A bug on the fast path is a candidate too: `origin/build/<slug>` has the change's `bug.md` and `spec.md` committed, there's no `plan.md`, and no PR from it has merged. Build it as in [Bug fast path](#3c-bug-fast-path-no-planmd).
+   A bug on the fast path is a candidate too: `origin/<slug>` (or the old `origin/build/<slug>`) has the change's `bug.md` and `spec.md` committed, there's no `plan.md`, and no PR from it that brought code has merged. Build it as in [Bug fast path](#3c-bug-fast-path-no-planmd).
 
    So is a tooling change (`Kind: tooling`): run `.sdlc/scripts/resolve.sh skills/tooling.md` and follow it.
    - **One candidate:** use it, and say which.
-   - **Several:** ask which. Put any already in progress (an `origin/build/<slug>` branch exists) first.
+   - **Several:** ask which. Put any already in progress (an `origin/<slug>` branch with unmerged work exists) first.
    - **None:** don't just stop. Follow routing step 4 in `.sdlc/skills/routing.md`: if a change is ready to plan (its spec merged), say so and offer to run `/sdlc-plan` for it; otherwise say what each change is waiting on.
 
    `make next REF=origin/main` (see the routing file) lists every change's next step, which gives you the candidates directly.
@@ -80,7 +80,7 @@ Ask whenever something is ambiguous, but **one decision at a time**. Use AskUser
 
 ## 2. Get onto the branch and check what the last session left
 
-1. **Get onto the branch.** If `origin/build/<slug>` exists, check it out and fast-forward to it. Otherwise create `build/<slug>` from `origin/main`. Coming from another branch, first check it's safe to leave (*Getting onto the stage's branch* in `.sdlc/skills/routing.md`).
+1. **Get onto the branch.** If `origin/<slug>` (or the old `origin/build/<slug>`) holds unmerged work, check it out and fast-forward to it. Otherwise start `<slug>` from `origin/main` (`git switch -C <slug> origin/main` when the plan's PR from that name has merged). Coming from another branch, first check it's safe to leave (*Getting onto the stage's branch* in `.sdlc/skills/routing.md`).
 2. **Uncommitted changes** mean the last session stopped mid-step. Show `git status`, `git diff --stat` and any in-progress notes from build.md, then ask: **keep and continue** (the tests must pass before anything is committed), **stash**, or **discard** (after showing what would be lost).
 3. **Local commits not on origin:** say so, and push them once the checks pass.
 4. **The spec or plan changed on main after the build plan was made.** Check with `git log <built-against sha>..origin/main -- changes/<slug>/spec.md changes/<slug>/plan.md`. If either changed, show what changed, merge `origin/main` into the branch, and update build.md for it as a draft (section 4): changed milestones need approving again.
@@ -130,16 +130,16 @@ If it turns out bigger than it looked, stop at the end of a finished, passing st
    - more than eight milestones, or a backend-first order.
 
    Never put a decision in a milestone's notes, and never fold one into "approve". Anything that would change the spec belongs to the product owner: say so and stop, without writing the draft. <!-- rule: build.no-hidden-decisions -->
-7. **Write `changes/<slug>/build.md`** from `.sdlc/templates/build.md`, on `build/<slug>`, with `Status: draft, awaiting approval`, `Approved: not yet` and the `origin/main` sha it was built against.
+7. **Write `changes/<slug>/build.md`** from `.sdlc/templates/build.md`, on the change's branch, with `Status: draft, awaiting approval`, `Approved: not yet` and the `origin/main` sha it was built against.
 8. **Run `make validate`, then commit and push the draft** on its own (`chore(<slug>): draft build plan`). It's committed so that a session that ends now loses nothing; its draft status stops any session building from it. <!-- rule: build.draft-never-built -->
 9. **Ask for approval of the file** (section 4).
 
 ### 3c. Bug fast path (no plan.md)
 
-A bug whose `bug.md` and short `spec.md` are committed on `build/<slug>`, with no `plan.md` (`/sdlc-intent` chose the fast path, #148). Its bug, spec and fix are approved together, in one PR. It's always a small build:
+A bug whose `bug.md` and short `spec.md` are committed on the change's branch, with no `plan.md` (`/sdlc-intent` chose the fast path, #148). Its bug, spec and fix are approved together, in one PR. It's always a small build:
 
 1. **The spec's acceptance criteria are the steps.** Write a failing test for each first, and commit them alone as `test(<slug>): failing tests for <symptoms>` (the lock rule above), then push. Then make the fix in `fix(<slug>): <what>` commits, plus the docs the change needs, pushing after each. If the tests weren't committed first, follow *If a bug's failing tests weren't committed first* above. <!-- rule: build.fast-path-tests-first -->
-2. **If it turns out too big for one PR** (it needs a design decision, a new dependency or a plan), stop at a passing step, commit and push, and tell the person. The way back is the full path: the bug and spec go in as their own PR from a new branch, and the plan can reuse the code on `build/<slug>`. Don't decide that alone.
+2. **If it turns out too big for one PR** (it needs a design decision, a new dependency or a plan), stop at a passing step, commit and push, and tell the person. The way back is the full path: the bug and spec go in as their own PR (`bug.md` alone on the branch, with the code moved to a scratch branch), and the plan can reuse that code. Don't decide that alone.
 3. Finish as in section 6. The PR body opens with the bug in a sentence and says that approving the PR ships the fix: the product owner checks the bug and spec, and an engineer checks the code. <!-- rule: build.fast-path-pr-body -->
 
 ## 4. Approving the build plan
@@ -153,7 +153,7 @@ A bug whose `bug.md` and short `spec.md` are committed on `build/<slug>`, with n
 
 ## 5. build.md is approved: check the previous session, then do the next milestone
 
-1. **Check the finished milestones.** For each milestone marked `done`, its recorded commit must be on `origin/build/<slug>` and an ancestor of `HEAD`.
+1. **Check the finished milestones.** For each milestone marked `done`, its recorded commit must be on `origin/<slug>` and an ancestor of `HEAD`.
 2. **Re-run the checks.** Run `make setup` if dependencies are missing. Then run `make local-check` and the **Done when** commands of every `done` milestone.
    - **A build.md written before these rules** (no **Questions before approval**, **First demo**, **Demo** lines or **Coverage** line, or a Done when without `make local-check`): bring it up to date before new work, from `.sdlc/templates/build.md`. Add `Approved:` with the person who approved the original breakdown if build.md or the git log says who; otherwise ask. Commit as `chore(<slug>): update the build plan to the template`.
 3. **If anything fails, or a recorded commit is missing:** mark that milestone `reopened` with the reason. This session's work is to fix it: fix, re-run the checks, commit `feat(<slug>): M<n> fix <what>`, update build.md and push. Don't start new work until everything already done is green again. <!-- rule: build.repair-first -->
@@ -201,7 +201,7 @@ This session is the **orchestrator**. It starts one worker subagent per mileston
    ```
 
    Then act on the first line of its report:
-   - **`DONE`:** `git fetch` and confirm build.md on `origin/build/<slug>` marks that milestone `done` and its commit is on the branch. Tell the person in one line any descopes and anything marked `Engineer decides: yes` first, then what was built, what they can now see, the test counts and the coverage. Start the next worker.
+   - **`DONE`:** `git fetch` and confirm build.md on `origin/<slug>` marks that milestone `done` and its commit is on the branch. Tell the person in one line any descopes and anything marked `Engineer decides: yes` first, then what was built, what they can now see, the test counts and the coverage. Start the next worker.
    - **`BLOCKED`:** ask the person the worker's question with AskUserQuestion, recommendation first. Start a new worker with the answer in its prompt.
    - **`READY-FOR-VERIFY`:** run the `sdlc-verifier` subagent on `changes/<slug>` from this session (workers can't start subagents). An unapproved descope: ask the person about each one first (build it, or approve it), and pass the answers on. Any other FAIL: start a worker with the report to fix the FAILs within the plan, at most two rounds, then ask the person. No FAIL: open the PR from this session (section 6 steps 4–5, with the per-criterion results): it holds the person's answers and decisions from the whole run, which the PR body records, and a worker sees only its own unit (#170). Start a worker with the results and those decisions instead only when this session is short of room. <!-- rule: build.all-orchestrator-opens-pr -->
    - **`PR-OPEN`:** the build is finished.
