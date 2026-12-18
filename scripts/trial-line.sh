@@ -17,7 +17,8 @@
 # didn't pass. A review that is red or didn't run isn't a failure here: the line says so, and a
 # person decides whether it blocks (the /release skill). The line starts as check-trial-sha.sh reads it.
 #
-# Env: SDLC_TRIAL_REPO (the default consumer), GH_TOKEN (a public consumer needs no more).
+# Env: SDLC_TRIAL_REPO (the default consumer). GH_TOKEN: gh needs one even to read a public
+#      consumer (in Actions: ${{ github.token }}); a private consumer needs a token that can read it.
 set -euo pipefail
 
 sha="${1:?usage: trial-line.sh <sha>}"

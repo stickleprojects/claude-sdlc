@@ -37,6 +37,7 @@ jobs:
         env:
           SDLC_TRIAL: ${{ inputs.trial }}
           DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}  # trial-line.sh reads the consumer's PR (#419); gh needs a token even for a public repo
         run: |
           # A release is tried in a consumer first (#200, scripts/consumer-trial.sh). The trial line
           # comes from that trial's PR (#419) unless a person wrote one; a dry run only previews it.

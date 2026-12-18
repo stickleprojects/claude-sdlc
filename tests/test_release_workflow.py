@@ -43,6 +43,8 @@ def test_a_real_release_checks_the_trial_is_of_the_commit_it_tags():
     run = version["run"]
     call = 'scripts/check-trial-sha.sh "$SDLC_TRIAL" "$GITHUB_SHA"'
     assert f'[[ "$DRY_RUN" == true ]] || {call}' in run
+    # gh fails in Actions without a token, even on a public repo (review of #420).
+    assert version["env"]["GH_TOKEN"] == "${{ github.token }}"
     # #419: an empty trial input is built from the trial PR, and a real release stops without one.
     build = 'SDLC_TRIAL="$(scripts/trial-line.sh "$GITHUB_SHA"'
     assert run.index(build) < run.index('[[ -n "$trial_error" && "$DRY_RUN" != true ]]')
