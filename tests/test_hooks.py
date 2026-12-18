@@ -670,6 +670,36 @@ def test_plan_gate_leaves_unnumbered_branches_with_no_change_alone(plan_repo, br
     assert plan_gate(plan_repo, "src/x.py").returncode == 0
 
 
+def test_plan_gate_blocks_the_plain_branch_without_its_number(plan_repo):
+    """ADR 0002 (#401): the change's own name, with its number left out, is refused too."""
+    from conftest import git
+
+    git(plan_repo, "switch", "-q", "-c", "x")
+    blocked = plan_gate(plan_repo, "src/x.py")
+    assert blocked.returncode == 2
+    assert "the branch x leaves out the change number" in blocked.stderr
+    assert "git branch -m 0003-x" in blocked.stderr
+
+
+def test_plan_gate_lets_a_bug_be_fixed_on_the_plain_branch(plan_repo):
+    """ADR 0002: the fast path (#148) reads the files, so the plain slug works as build/<slug>."""
+    from conftest import commit, git
+
+    commit(plan_repo, "bug: 0005-z", {"changes/0005-z/bug.md": "# bug\n"})
+    git(plan_repo, "switch", "-q", "-c", "0005-z")
+    assert plan_gate(plan_repo, "src/x.py").returncode == 2, "no spec yet"
+    (plan_repo / "changes/0005-z/spec.md").write_text("# short spec\n")
+    commit(plan_repo, "spec(0005-z): short spec")
+    assert plan_gate(plan_repo, "src/x.py").returncode == 0
+
+
+def test_plan_gate_holds_a_plain_branch_until_the_plan_is_committed(plan_repo):
+    from conftest import git
+
+    git(plan_repo, "switch", "-q", "-c", "0003-x")  # spec.md only, no bug.md
+    assert plan_gate(plan_repo, "src/x.py").returncode == 2
+
+
 def test_plan_gate_is_not_a_fast_path_for_a_feature(plan_repo):
     from conftest import git
 
