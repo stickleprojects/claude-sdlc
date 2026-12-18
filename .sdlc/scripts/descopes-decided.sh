@@ -27,6 +27,10 @@
 #     or tried it, and the review saw it resolved and checked. GitHub gives no time for a resolve,
 #     so a later review alone doesn't show it saw one. Plan changes, session decisions and CI
 #     changes still need a reply.
+# A CI change thread a person resolved without approving gets its own message (#406): resolving
+# settles nothing, and the status says what does. With CI_CHANGE_REPLY=1 (the review job and
+# descopes-status.sh set it) the thread also gets one reply saying so, marked so it's posted once.
+# The reply never carries the approval line, so it can't count as one (#356).
 # Resolving alone, by the agent's App, never settles a thread. GitHub doesn't say when one was
 # resolved, so a thread resolved after the re-review also counts, the next time this runs.
 #
@@ -38,6 +42,7 @@
 #      REVIEW_BOT (default: github-actions[bot],claude[bot]): the reviewer's logins, comma-separated.
 #        The review posts with the job's token (ADR 0001); claude[bot] covers earlier reviews.
 #      CI_BOT (default: github-actions[bot], the login the review job posts a CI change as).
+#      CI_CHANGE_REPLY (default: unset): 1 posts the one reply on a resolved, unapproved CI change.
 set -uo pipefail
 
 pr="${1:-}"
@@ -87,6 +92,7 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
               elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
               elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
        resolved: \$resolved, resolver: \$resolver, id: .[0].databaseId, posted: .[0].createdAt,
+       noted: (map(.body) | any(contains(\"<!-- ci-change-resolved -->\"))),
        last: (map(.createdAt) | max),
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
        people: [.[1:][] | select(.author.__typename == \"User\")
@@ -132,6 +138,20 @@ review_approval() {
     | "\(.who) (\(.at[:10]))'"'"'s review"' <<<"$1" | head -n 1
 }
 
+# Tell the person, in the thread they resolved, that resolving doesn't approve a CI change (#406).
+# Once per thread (its marker), and only when asked to: a failed post never changes the verdict.
+note_resolved() {  # <thread json> <resolver>
+  [[ "${CI_CHANGE_REPLY:-}" == 1 ]] || return 0
+  [[ "$(jq -r .noted <<<"$1")" != true ]] || return 0
+  local id
+  id="$(jq -r '.id // ""' <<<"$1")"
+  [[ -n "$id" ]] || return 0
+  gh api "repos/$repo/pulls/$pr/comments/$id/replies" --silent -f body="@$2 resolving this thread doesn't approve the CI change, so \`claude-review\` stays red. Reply here with the approval line the first comment gives, with your name and the date. In a team repo, approve the PR as well.
+
+<!-- ci-change-resolved -->" 2>/dev/null \
+    || echo "descopes-decided: couldn't reply in the CI-change thread" >&2
+}
+
 decided=()
 n=0
 while IFS= read -r thread; do
@@ -155,6 +175,12 @@ while IFS= read -r thread; do
     if [[ -n "$approval" ]]; then
       decided+=("CI change approved by @$approval")
       continue
+    fi
+    resolver="$(jq -r '.resolver // ""' <<<"$thread")"
+    if [[ -n "$resolver" ]]; then  # a person resolved it: resolving settles nothing (#406)
+      note_resolved "$thread" "$resolver"
+      echo "@$resolver resolved the CI-change thread but hasn't approved it: reply in it, then approve the PR"
+      exit 1
     fi
     echo "A CI change needs a person's approval: $(short "$first"). Reply Approved: <name>, <date>"
     exit 1
