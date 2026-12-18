@@ -304,13 +304,20 @@ def test_a_real_release_needs_a_trial_result(tmp_path, dry_run, trial_line, gate
     (repo / "scripts").symlink_to(REPO / "scripts")
     head = git(repo, "rev-parse", "HEAD")
     trial_line = trial_line.format(short=head[:7])
-    env |= {"SDLC_TRIAL": trial_line, "GITHUB_SHA": head}
+    # An empty trial input is built from the consumer's trial PR (#419): a gh that finds none.
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "gh").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (fake / "gh").chmod(0o755)
+    env |= {"SDLC_TRIAL": trial_line, "GITHUB_SHA": head, "PATH": f"{fake}:{os.environ['PATH']}"}
     result = run(["bash", "-e", str(script)], cwd=repo, env=env)
-    assert ("no consumer trial" in result.stdout) is gated
+    assert ("no trial PR in" in result.stdout) is gated
     if gated:
         assert result.returncode == 1
     elif trial_line:
         assert f"## Consumer trial\n\n{trial_line}" in (tmp_path / "summary").read_text()
+    else:  # a dry run with no trial yet still previews the version, and says so
+        assert result.returncode == 0 and "none yet" in (tmp_path / "summary").read_text()
 
 
 def test_a_real_release_fails_when_the_trial_is_of_another_commit(tmp_path):
