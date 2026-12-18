@@ -442,7 +442,7 @@ jobs:
           # did its work, and the approval updates the status without rerunning the job, so a red
           # job would stay red. A check that couldn't run (any other code) fails both.
           rc=0
-          decided="$(.sdlc/scripts/descopes-decided.sh "$PR")" || rc=$?
+          decided="$(CI_CHANGE_REPLY=1 .sdlc/scripts/descopes-decided.sh "$PR")" || rc=$?
           if ((rc != 0)); then
             echo "reported=true" >> "$GITHUB_OUTPUT"
             [[ $rc == 1 ]] || decided=""

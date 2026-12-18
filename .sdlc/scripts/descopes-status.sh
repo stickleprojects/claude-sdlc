@@ -30,13 +30,14 @@ state="${current%%$'\t'*}"
 description="${current#*$'\t'}"
 ours=""
 [[ "$state" == failure && ( "$description" == *descope* || "$description" == *"plan change"* ||
-  "$description" == *"session decision"* || "$description" == *"CI change"* ) ]] && ours=1
+  "$description" == *"session decision"* || "$description" == *"CI change"* ||
+  "$description" == *"CI-change"* ) ]] && ours=1
 if [[ "$state" != success && -z "$ours" ]]; then
   echo "descopes-status: claude-review is '${state:-unset}' on $sha; the review job owns it, leaving it"
   exit 0
 fi
 
-reason="$("$here/descopes-decided.sh" "$pr")"
+reason="$(CI_CHANGE_REPLY=1 "$here/descopes-decided.sh" "$pr")"
 rc=$?
 post() {  # <state> <description>
   gh api "repos/$repo/statuses/$sha" --silent -f state="$1" -f context=claude-review \
