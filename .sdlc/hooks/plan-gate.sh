@@ -100,6 +100,6 @@ fi
 default="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default="${default#origin/}"
 if [[ "$branch" == "${default:-main}" || (-z "$default" && "$branch" == master) ]]; then
-  block "code isn't written on $branch. Start a branch first: build/<slug> for a planned change (/sdlc-build), or chore/… or fix/… for maintenance (SDLC_PLAN_GATE=0 overrides)."
+  block "code isn't written on $branch. Start a branch first: <slug>, the change's one branch name, for a planned change (/sdlc-build), or chore/… or fix/… for maintenance (SDLC_PLAN_GATE=0 overrides)."
 fi
 exit 0
