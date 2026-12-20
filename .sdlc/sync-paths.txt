@@ -1,0 +1,22 @@
+# What the framework sync copies into a consumer repo. sync-sdlc.sh installs from it and
+# sync-identical.sh checks a sync PR against it (#233). Both read this file, so a new path is
+# one line here. It is synced with the rest of .sdlc/.
+#
+# path <framework path> <path in the consumer repo>: a file, or a folder copied recursively.
+# Everything lives in .sdlc/ (#133); the other entries are small files Claude Code and GitHub
+# only look for in their own folders: skill and agent stubs that forward to .sdlc/ (kept in
+# .sdlc/claude/, #205), the hook settings, and the workflows.
+path .sdlc .sdlc
+path .sdlc/claude/skills .claude/skills
+path .sdlc/claude/agents .claude/agents
+path .claude/settings.json .claude/settings.json
+path .github/workflows .github/workflows
+#
+# skip <framework path of a path line> <file or folder under it>: not copied. The stubs sit in
+# .sdlc/claude/ and arrive through the lines above. The workflows are the framework's own,
+# which consumers must not run, and its actions lockfile, which covers only them (#143; a
+# consumer locks its own, #298).
+skip .sdlc claude
+skip .github/workflows release.yml
+skip .github/workflows actions-lock.yml
+skip .github/workflows actions.lock

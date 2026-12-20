@@ -565,21 +565,15 @@ def test_sync_overwrites_files_in_place(consumer, framework_snapshot):
 
 
 def test_a_new_framework_file_arrives_in_the_same_sync(consumer, framework_snapshot):
-    # The file list lives in the sync script, so a version that adds a path must be run by
-    # its own (new) script, or the new file only arrives on the next sync.
-    script = framework_snapshot / ".sdlc" / "scripts" / "sync-sdlc.sh"
-    text = script.read_text().replace(
-        '    ".sdlc:.sdlc"\n',
-        '    ".sdlc:.sdlc"\n    "NEW.md:NEW.md"\n',
+    # The file list is the framework's .sdlc/sync-paths.txt (#233), read from the ref being
+    # synced, so a release that adds a path brings that path in this sync, not the next one.
+    manifest = framework_snapshot / ".sdlc" / "sync-paths.txt"
+    text = manifest.read_text().replace(
+        "path .sdlc .sdlc\n", "path .sdlc .sdlc\npath NEW.md NEW.md\n"
     )
-    commit(
-        framework_snapshot,
-        "feat: new file",
-        {"NEW.md": "new\n", ".sdlc/scripts/sync-sdlc.sh": text},
-    )
+    commit(framework_snapshot, "feat: new file", {"NEW.md": "new\n", ".sdlc/sync-paths.txt": text})
     result = sync(consumer, framework_snapshot, "main")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "running the new one" in result.stdout
     assert (consumer / "NEW.md").read_text() == "new\n"
     assert "command not found" not in result.stderr
 

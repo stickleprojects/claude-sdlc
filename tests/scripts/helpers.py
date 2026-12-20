@@ -8,8 +8,8 @@ from conftest import REPO, run
 
 def synced(path: str) -> bool:
     """The sync installs everything under .sdlc/ (#133), so a file there reaches consumers."""
-    sync = (REPO / ".sdlc/scripts/sync-sdlc.sh").read_text()
-    return '".sdlc:.sdlc"' in sync and path.startswith(".sdlc/") and (REPO / path).is_file()
+    manifest = (REPO / ".sdlc/sync-paths.txt").read_text()
+    return "path .sdlc .sdlc\n" in manifest and path.startswith(".sdlc/") and (REPO / path).is_file()
 
 
 # --- next-version ----------------------------------------------------------------------

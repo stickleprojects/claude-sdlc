@@ -9,7 +9,7 @@
 #   SDLC_SOURCE  local path or URL to clone instead of SDLC_REPO, e.g. ../claude-sdlc
 #                to try unpushed framework changes; the scenario tests use this.
 #
-# Copies the files the framework owns (the paths list in main), merging in any local edits
+# Copies the files the framework owns (the list in .sdlc/sync-paths.txt), merging in any local edits
 # instead of overwriting them (a clash stops the sync, like a git merge conflict), and records the exact commit in .sdlc/version and the installed files in .sdlc/files.
 # Files the consumer adds, even inside framework folders such as .github/workflows or
 # .claude/skills, are never touched. The result is staged for review in a PR.
@@ -22,23 +22,12 @@ main() {
   local repo="${SDLC_REPO:-stickleprojects/claude-sdlc}" source="${SDLC_SOURCE:-}"
   local ref="${1:-}"
 
-  # framework path -> path in the consumer repo. Everything lives in .sdlc/ (#133); the other
-  # entries are small files Claude Code and GitHub only look for in their own folders: skill
-  # and agent stubs that forward to .sdlc/ (kept in .sdlc/claude/, #205), the hook settings,
-  # and the workflows.
-  local paths=(
-    ".sdlc:.sdlc"
-    ".sdlc/claude/skills:.claude/skills"
-    ".sdlc/claude/agents:.claude/agents"
-    ".claude/settings.json:.claude/settings.json"
-    ".github/workflows:.github/workflows"
-  )
+  # What the sync copies, and where, is the list in .sdlc/sync-paths.txt of the ref being
+  # synced (read below, once it is checked out). sync-identical.sh reads the same file (#233).
+  local paths=() skips=()
   # Where the sync keeps its own records, and where versions before v0.11 kept them.
   local files_list=".sdlc/files" version_file=".sdlc/version"
   local old_files_list=".sdlc-files" old_version_file=".sdlc-version"
-  # Framework-only workflows that consumers must not run, and this repo's actions lockfile,
-  # which covers only its own workflows (#143; a consumer locks its own, #298).
-  local skip_workflows=("release.yml" "actions-lock.yml" "actions.lock")
   # make targets the synced files call: "<target> <what uses it>". The project's Makefile
   # defines the stack contract and includes .sdlc/sdlc.mk, which brings the rest (#133).
   local contract_targets=(
@@ -141,7 +130,16 @@ main() {
   sha="$(git -C "$tmp/fw" rev-parse HEAD)"
   echo "syncing from $label@$ref (${sha:0:7})"
 
-  # This script's file list is part of what changes between versions. If the framework's
+  local manifest="$tmp/fw/.sdlc/sync-paths.txt" kind a1 a2
+  [[ -f "$manifest" ]] || { echo "$label@$ref has no .sdlc/sync-paths.txt" >&2; return 1; }
+  while read -r kind a1 a2; do
+    case "$kind" in
+      path) paths+=("$a1:$a2") ;;
+      skip) skips+=("$a1 $a2") ;;
+    esac
+  done < <(grep -vE '^[[:space:]]*(#|$)' "$manifest")
+
+  # This script is itself part of what changes between versions. If the framework's
   # copy differs from the one running, run that copy instead (once), so files a new
   # version adds arrive in this sync, not the next one.
   if [[ -z "${SDLC_SYNC_SELF_UPDATED:-}" ]] && ! cmp -s "$tmp/fw/.sdlc/scripts/sync-sdlc.sh" "$0"; then
@@ -476,6 +474,14 @@ main() {
     done
     return 0  # not in the manifest: prints nothing (a path from before the move, #133)
   }
+  is_skipped() {  # <root> <file under it>: the manifest's skip lines
+    local s
+    for s in "${skips[@]}"; do
+      [[ "${s%% *}" == "$1" ]] || continue
+      [[ "$2" == "${s#* }" || "$2" == "${s#* }"/* ]] && return 0
+    done
+    return 1
+  }
   for pair in "${paths[@]}"; do
     src="${pair%%:*}" dst="${pair#*:}"
     if [[ -f "$tmp/fw/$src" ]]; then
@@ -484,9 +490,7 @@ main() {
       while IFS= read -r -d '' file; do
         file="${file#./}"
         [[ "$file" == *__pycache__* ]] && continue
-        [[ "$dst" == .github/workflows ]] && printf '%s\n' "${skip_workflows[@]}" | grep -xF "$file" >/dev/null && continue
-        # The stubs in .sdlc/claude/ go to .claude/ (their own rows above), not to .sdlc/ too (#205).
-        [[ "$src" == .sdlc && "$file" == claude/* ]] && continue
+        is_skipped "$src" "$file" && continue
         install_file "$src/$file" "$dst/$file"
       done < <(cd "$tmp/fw/$src" && find . -type f -print0)
     else
@@ -680,6 +684,11 @@ EOF
   if git diff --cached --quiet; then
     echo "already up to date"
     return 0
+  fi
+  # Is the staged result exactly the release? /sdlc puts this at the top of the sync PR (#233).
+  if git rev-parse -q --verify HEAD >/dev/null && [[ -x .sdlc/scripts/sync-identical.sh ]]; then
+    echo
+    SDLC_IDENTICAL_FW="$tmp/fw" bash .sdlc/scripts/sync-identical.sh HEAD "$(git write-tree)" || true
   fi
   echo
   git diff --cached --stat
