@@ -57,8 +57,7 @@ if [[ -n "$(git diff --no-renames --name-only "$base...$head" -- .sdlc/version 2
   }
   checker="$here/sync-identical.sh"
   if [[ -x "$checker" ]]; then
-    limit=(); command -v timeout >/dev/null && limit=(timeout 600)
-    out="$("${limit[@]}" "$checker" --all "$base" "$head" 2>&1)"
+    out="$("$checker" --all "$base" "$head" 2>&1)"
     rc=$?
     ((rc <= 1)) || out="sync check: could not run (exit $rc)${out:+: $(head -n 1 <<<"$out")}"
   else
