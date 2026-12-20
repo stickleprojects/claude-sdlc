@@ -578,6 +578,24 @@ def test_a_new_framework_file_arrives_in_the_same_sync(consumer, framework_snaps
     assert "command not found" not in result.stderr
 
 
+def test_a_sync_says_whether_the_result_is_exactly_the_release(consumer, framework_snapshot):
+    # #233: the line /sdlc puts at the top of the sync PR, and the same check run on the commit.
+    commit(framework_snapshot, "fix: change", {".sdlc/REVIEW.md": "changed\n"})
+    git(framework_snapshot, "tag", "v0.0.2")
+    git(consumer, "switch", "-q", "-c", "chore/sync")
+    result = sync(consumer, framework_snapshot, "v0.0.2")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "sync check: identical to v0.0.2 (" in result.stdout
+    commit(consumer, "chore: sync")
+    env = {"SDLC_SOURCE": str(framework_snapshot)}
+    again = run(["bash", ".sdlc/scripts/sync-identical.sh", "main", "HEAD"], cwd=consumer, env=env)
+    assert again.returncode == 0, again.stdout
+    commit(consumer, "chore: hand edit", {".sdlc/REVIEW.md": "edited\n"})
+    edited = run(["bash", ".sdlc/scripts/sync-identical.sh", "main", "HEAD"], cwd=consumer, env=env)
+    assert edited.returncode == 1
+    assert "NOT proven identical to v0.0.2" in edited.stdout and ".sdlc/REVIEW.md" in edited.stdout
+
+
 # --- secrets and variables the workflows use (#80) ------------------------------------------
 
 FAKE_GH = """#!/usr/bin/env bash
@@ -2243,14 +2261,15 @@ def test_a_consumer_syncs_across_the_stub_move_and_keeps_its_edits(tmp_path, fra
     (fw / ".claude/agents").mkdir(parents=True, exist_ok=True)
     git(fw, "mv", ".sdlc/claude/agents/sdlc-verifier.md", ".claude/agents/sdlc-verifier.md")
     script = fw / ".sdlc/scripts/sync-sdlc.sh"
-    text = script.read_text()
+    manifest = fw / ".sdlc/sync-paths.txt"
+    text = manifest.read_text()
     for new, old in (
-        ('".sdlc/claude/skills:.claude/skills"', '".claude/skills:.claude/skills"'),
-        ('".sdlc/claude/agents:.claude/agents"', '".claude/agents:.claude/agents"'),
+        ("path .sdlc/claude/skills .claude/skills", "path .claude/skills .claude/skills"),
+        ("path .sdlc/claude/agents .claude/agents", "path .claude/agents .claude/agents"),
     ):
         assert new in text
         text = text.replace(new, old)
-    script.write_text(text)
+    manifest.write_text(text)
     commit(fw, "chore: the old layout")
     old_rev = git(fw, "rev-parse", "HEAD").strip()
 
