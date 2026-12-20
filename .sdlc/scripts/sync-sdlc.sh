@@ -346,6 +346,13 @@ main() {
     elif ((n_missing == ${#app_settings[@]})); then
       out+="  not set (optional): the agent App (${missing# }). Without it, spec PRs open as github-actions[bot] and need the 'Approve and run workflows' click (.sdlc/docs/setup-agent-apps.md)."$'\n'
     fi
+    # A repo from before v0.10 requires the old `review` check, which nothing posts on its sync PR:
+    # that PR removes the old workflow, and main doesn't have the new one yet (#348).
+    if gh api "repos/$gh_repo/branches/main/protection" 2>/dev/null | jq -e '
+        [.required_status_checks.contexts[]?]
+        | (index("review") != null) and (index("claude-review") == null)' >/dev/null 2>&1; then
+      out+="  WARNING: main still requires the old 'review' check, which won't run on this sync PR, so it can't merge. Before merging, run .sdlc/scripts/bootstrap-github.sh --mode <solo|team> from the sync branch. If the PR then has no claude-review status, add its review label."$'\n'
+    fi
     # Opt-in auto-merge: with this person's login (usually an admin), check main still qualifies.
     # The pipeline re-checks approvals and the review check live on each PR; the stale-approval
     # setting is the one an App token may not see, which SDLC_AUTO_MERGE_CONFIRMED stands in for.

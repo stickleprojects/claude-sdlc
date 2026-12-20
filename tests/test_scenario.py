@@ -1357,6 +1357,28 @@ def test_sync_is_quiet_when_the_repos_scripts_are_executable(consumer, framework
     assert "aren't executable" not in sync(consumer, framework_snapshot, "main").stdout
 
 
+@pytest.mark.parametrize(
+    "contexts, warned",
+    [
+        (["check", "review"], True),
+        (["check", "review", "claude-review"], False),
+        (["check"], False),
+    ],
+)
+def test_sync_warns_that_the_old_review_check_blocks_the_sync_pr(
+    consumer, framework_snapshot, tmp_path, contexts, warned
+):
+    out = sync_with_gh(
+        consumer,
+        framework_snapshot,
+        tmp_path,
+        variables=APP_VARS,
+        FAKE_GH_PROTECTION=json.dumps({"required_status_checks": {"contexts": contexts}}),
+        **ALL_SET,
+    ).stdout
+    assert ("main still requires the old 'review' check" in out) == warned
+
+
 @pytest.mark.parametrize("value", ["off", "OFF", ""])
 def test_sync_says_nothing_about_auto_merge_when_it_is_off(
     consumer, framework_snapshot, tmp_path, value
