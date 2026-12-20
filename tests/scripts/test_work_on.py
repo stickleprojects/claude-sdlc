@@ -775,3 +775,78 @@ def test_an_unmerged_plain_branch_blocks_the_move_from_an_old_name(world):
     assert result.returncode == 0, result.stderr
     assert git(world.root, "rev-parse", SLUG) == commit_tip, "left alone"
     assert on(world.copy) == f"plan/{SLUG}"
+
+
+# --- work outside a change (#423) ---------------------------------------------------------------
+
+ADR = "adr-0005-roles"
+
+
+def test_branch_makes_a_copy_on_a_docs_branch_from_main_with_no_change(world):
+    world.clone()
+    result = world.work_on_in_a_terminal("--branch", f"docs/{ADR}", SDLC_CHANGE=SLUG)
+    assert result.returncode == 0, result.stdout
+    copy = world.root / f".claude/worktrees/docs-{ADR}"
+    assert on(copy) == f"docs/{ADR}"
+    assert git(copy, "rev-parse", "HEAD") == git(world.root, "rev-parse", "origin/main")
+    started = world.log.read_text()
+    assert "ARG docs adr 0005 roles" in started
+    assert "SDLC_CHANGE= " in started, "the calling session's change isn't handed on"
+
+
+def test_branch_reopens_its_copy_and_restarts_from_main_once_merged(world):
+    world.clone()
+    assert world.work_on("--branch", f"docs/{ADR}").returncode == 0
+    copy = world.root / f".claude/worktrees/docs-{ADR}"
+    commit(copy, "the adr", {"docs/adr/0005.md": "# Roles\n"})
+    head = git(copy, "rev-parse", "HEAD")
+    again = world.work_on("--branch", f"docs/{ADR}")
+    assert again.returncode == 0, again.stderr
+    assert git(copy, "rev-parse", "HEAD") == head, "unmerged work stays"
+    assert "SDLC_CHANGE=''" in again.stdout
+    world.env["GH_PRS"] = merged(head, head=f"docs/{ADR}")
+    main_moves(world)
+    result = world.work_on("--branch", f"docs/{ADR}")
+    assert result.returncode == 0, result.stderr
+    assert on(copy) == f"docs/{ADR}"
+    assert git(copy, "rev-parse", "HEAD") == git(world.root, "rev-parse", "origin/main")
+
+
+def test_branch_opens_a_window_that_runs_it_again_with_the_prompt(world, tmp_path):
+    world.clone()
+    result = world.work_on(
+        "--branch", f"docs/{ADR}", "--prompt", "draft it", **_counting_terminal(tmp_path)
+    )
+    assert result.returncode == 0, result.stderr
+    assert "opened a window for docs adr 0005 roles" in result.stdout
+    _wait_for(tmp_path / "term.done")
+    out = (tmp_path / "term.out").read_text()
+    assert "draft it" in out and f"docs-{ADR}" in out
+
+
+@pytest.mark.parametrize("kind", ["chore", "fix"])
+def test_branch_takes_chore_and_fix_too(world, kind):
+    world.clone()
+    result = world.work_on("--branch", f"{kind}/board-milestones")
+    assert result.returncode == 0, result.stderr
+    assert (
+        on(world.root / f".claude/worktrees/{kind}-board-milestones") == f"{kind}/board-milestones"
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--branch", "docs/Bad Name"),
+        ("--branch", "docs/../x"),
+        ("--branch", "board-milestones"),
+        ("--branch", "feat/x"),
+        ("--branch", f"fix/{SLUG}"),
+        ("--branch", f"docs/{ADR}", "0063"),
+        ("--branch",),
+    ],
+)
+def test_branch_refuses_a_bad_name_or_a_change(world, args):
+    world.clone()
+    assert world.work_on(*args).returncode == 2
+    assert not (world.root / ".claude/worktrees").exists()

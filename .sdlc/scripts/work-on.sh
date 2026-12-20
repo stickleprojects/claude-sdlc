@@ -3,9 +3,12 @@
 # for (#279): starts it, continues it, or picks it up at its next stage.
 #
 # Usage: .sdlc/scripts/work-on.sh [--no-start | --new-window | --here] [--prompt <text> | --prompt-file <file>] <number> [<branch>]
+#        .sdlc/scripts/work-on.sh [same options] --branch <docs|chore|fix>/<name>
 #   .sdlc/scripts/work-on.sh 0063                        the change's branch, worked out
 #   .sdlc/scripts/work-on.sh 0063 0063-garden            that branch (or an old stage-named one,
 #                                                        build/0063-garden)
+#   --branch <docs|chore|fix>/<name>   work outside any change, such as an ADR or a tooling chore:
+#                   that branch, in .claude/worktrees/<kind>-<name> (#423)
 #   --no-start      set up the copy and print how to start Claude in it
 #   --new-window    start Claude in a new terminal window, from SDLC_TERMINAL (#389): the default
 #                   when SDLC_TERMINAL is set (#398)
@@ -40,7 +43,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,13s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 stop() {
@@ -49,7 +52,7 @@ stop() {
   exit 1
 }
 
-start=1 window=0 here=0 own_prompt="" prompt_file=""
+start=1 window=0 here=0 own_prompt="" prompt_file="" other=""
 trap '[[ -z $own_prompt ]] || rm -f -- "$own_prompt"' EXIT
 # The text from --prompt or stdin, in a file only this user can read, gone when this exits.
 prompt_from() {
@@ -65,6 +68,15 @@ while (($#)); do
     --no-start) start=0; shift ;;
     --new-window) window=1; shift ;;
     --here) here=1; shift ;;
+    --branch)
+      (($# >= 2)) || usage
+      [[ -z "$other" ]] || usage
+      other="$2"
+      [[ "$other" =~ ^(docs|chore|fix)/[a-z0-9]+(-[a-z0-9]+)*$ ]] \
+        || { echo "work-on: --branch takes docs/, chore/ or fix/ and a name in lower case, digits and hyphens, e.g. docs/adr-0005-roles: $2" >&2; exit 2; }
+      [[ ! "${other#*/}" =~ ^[0-9]{4}(-|$) ]] \
+        || { echo "work-on: $other names a change; use work-on.sh <number> [<branch>]" >&2; exit 2; }
+      shift 2 ;;
     --prompt)
       (($# >= 2)) || usage
       [[ -z "$prompt_file" ]] || usage
@@ -86,23 +98,31 @@ while (($#)); do
     *) args+=("$1"); shift ;;
   esac
 done
-((${#args[@]} >= 1 && ${#args[@]} <= 2)) || usage
+if [[ -n "$other" ]]; then
+  ((${#args[@]} == 0)) || usage  # work outside a change has no number
+else
+  ((${#args[@]} >= 1 && ${#args[@]} <= 2)) || usage
+fi
 ((start || !window)) || usage  # --no-start and --new-window ask for opposite things
 ((!here || (start && !window))) || usage  # nor do --here and either of them
 # A window by default once SDLC_TERMINAL says how to open one (#398).
 if ((start && !here)) && [[ -n "${SDLC_TERMINAL:-}" ]]; then window=1; fi
-number="${args[0]}" branch="${args[1]:-}"
-[[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
-if [[ -n "$branch" && ! "$branch" =~ ^((intent|spec|plan|build)/)?$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-  echo "work-on: $branch isn't a branch of change $number ($number-<title>)" >&2
-  exit 2
+if [[ -n "$other" ]]; then
+  number="" branch="$other" folder="${other/\//-}"
+else
+  number="${args[0]}" branch="${args[1]:-}" folder="${args[0]}"
+  [[ "$number" =~ ^[0-9]{4}$ ]] || { echo "work-on: the change's number is four digits, e.g. 0063: $number" >&2; exit 2; }
+  if [[ -n "$branch" && ! "$branch" =~ ^((intent|spec|plan|build)/)?$number-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+    echo "work-on: $branch isn't a branch of change $number ($number-<title>)" >&2
+    exit 2
+  fi
 fi
 ((start == 1)) || [[ -z "$prompt_file" ]] || { echo "work-on: --no-start starts no session to give the prompt to" >&2; exit 2; }
 
 # Git lists the main checkout first, so the path is absolute and never nests.
 list="$(git worktree list --porcelain 2>/dev/null)" || stop "not in a git repository"
 root="${list%%$'\n'*}" root="${root#worktree }"
-path="$root/.claude/worktrees/$number"
+path="$root/.claude/worktrees/$folder"
 git -C "$root" fetch --quiet --prune origin || stop "can't fetch origin"
 
 # A Claude session whose working folder is in <folder> (Linux's /proc, else lsof).
@@ -184,7 +204,7 @@ echo "work-on: $slug on $branch"
 # Where the branch is checked out already: open it there.
 used="$(awk -v b="branch refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0==b{print p}' <<<"$list")"
 plain=0
-[[ "$branch" != */* ]] && plain=1
+[[ "$branch" != */* || -n "$other" ]] && plain=1  # outside a change it's one name too: it restarts from main
 # The plain name carries every stage (ADR 0002), so a branch whose commits are all in a merged PR
 # is finished, not current: its next stage starts again from main under the same name.
 finished() {  # <ref>: a branch or remote-tracking ref whose tip is part of a merged PR
@@ -280,7 +300,7 @@ elif grep -qxF "worktree $path" <<<"$list" && [[ -d "$path" ]]; then
     )"
   fi
 elif [[ -e "$path" ]] && [[ -n "$(ls -A "$path" 2>/dev/null)" || ! -d "$path" ]]; then
-  stop "$path exists and isn't this change's copy" "move it away, or name another branch"
+  stop "$path exists and isn't the copy for $branch" "move it away, or name another branch"
 else
   if ((plain)) && git -C "$root" show-ref --verify --quiet "refs/heads/$branch" \
     && finished "refs/heads/$branch"; then
@@ -314,8 +334,13 @@ fi
 if [[ -n "${note:-}" ]]; then
   first=("$note${first[0]:+$'\n\n'${first[0]}}")
 fi
-title="$number ${slug#"$number"-}"
-title="${title//-/ }"
+if [[ -n "$other" ]]; then
+  title="${other/\// }"
+  title="${title//-/ }"
+else
+  title="$number ${slug#"$number"-}"
+  title="${title//-/ }"
+fi
 # --new-window (#389): a window from SDLC_TERMINAL runs this script again, with a terminal, so the
 # session starts the usual way (identity cleared, busy check, agent-session.sh). The prompt goes in a
 # file only this user can read; the window reads it and deletes it before anything else.
@@ -340,12 +365,14 @@ if ((window)); then
     # The window gets the branch asked for, not the one a blocked move left: it works out the same
     # block again and tells its session (#400).
     # shellcheck disable=SC2016  # expanded by the window's bash, from its own arguments
-    run='export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; cd "$1" || exit 1; if [[ -n "$4" ]]; then p="$(cat -- "$4")"; rm -f -- "$4"
-      exec "$2" --here --prompt "$p" "$3" "$5"; fi; exec "$2" --here "$3" "$5"'
+    run='export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; cd "$1" || exit 1; s="$2" h="$3"; shift 3
+      if [[ -n "$h" ]]; then p="$(cat -- "$h")"; rm -f -- "$h"; exec "$s" --here --prompt "$p" "$@"; fi
+      exec "$s" --here "$@"'
+    if [[ -n "$other" ]]; then again=(--branch "$other"); else again=("$number" "${target:-$branch}"); fi
     # A launch that fails takes the prompt's file with it: only the window deletes it otherwise.
     # The launch lets go of this script's output, or a caller reading it through a pipe (a Claude
     # session) would wait until the window closed (#393).
-    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$number" "$handed" "${target:-$branch}" \
+    ( "${term[@]}" bash -c "$run" work-on "$root" "$(realpath -- "$0")" "$handed" "${again[@]}" \
         || { [[ -z "$handed" ]] || rm -f -- "$handed"; } ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
     echo "work-on: opened a window for $title, in $path"
@@ -355,7 +382,8 @@ fi
 if ((start == 0)) || ! [[ -t 0 && -t 1 ]]; then
   echo "Ready: $path"
   echo "Start Claude in it with:"
-  printf '  cd %q && SDLC_CHANGE=%q .sdlc/scripts/agent-session.sh --name %q\n' "$path" "$slug" "$title"
+  # Outside a change: an empty SDLC_CHANGE drops one the shell already has.
+  printf '  cd %q && SDLC_CHANGE=%q .sdlc/scripts/agent-session.sh --name %q\n' "$path" "${number:+$slug}" "$title"
   ((${#first[@]} == 0)) || { echo "and give it this prompt:"; printf '%s\n' "${first[0]}"; }
   exit 0
 fi
@@ -364,7 +392,7 @@ for v in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SSE_PORT CLAUDE_PROJECT_D
          GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GH_TOKEN GITHUB_TOKEN; do
   unset "$v"
 done
-export SDLC_CHANGE="$slug"
+if [[ -n "$other" ]]; then unset SDLC_CHANGE; else export SDLC_CHANGE="$slug"; fi
 cd "$path"
 [[ -x .sdlc/scripts/agent-session.sh ]] || stop "$branch has no .sdlc/scripts/agent-session.sh: start Claude in $path yourself"
 [[ -z "$own_prompt" ]] || rm -f -- "$own_prompt"  # already read into the first prompt
