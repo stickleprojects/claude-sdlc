@@ -24,7 +24,8 @@ BASE = {
     # coreutils
     "base64", "basename", "cat", "chmod", "comm", "cp", "cut", "date", "dirname", "env", "head",
     "id", "join", "ln", "ls", "mkdir", "mktemp", "mv", "printf", "readlink", "realpath", "rm",
-    "sha256sum", "sleep", "sort", "stat", "tail", "tee", "touch", "tr", "true", "uniq", "wc", "xargs",
+    "sha256sum", "sleep", "sort", "stat", "tail", "tee", "touch", "tr", "true", "uniq", "wc",
+    "xargs",
     # the rest of the base system
     "awk", "cmp", "diff", "find", "grep", "paste", "sed",
 }  # fmt: skip
