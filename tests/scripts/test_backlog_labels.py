@@ -248,9 +248,7 @@ def test_the_backlog_skill_lives_in_this_repos_own_skills_and_runs_the_script():
     in this repo's .claude/skills never reaches a consumer (test_scenario checks the result)."""
     assert SKILL.is_file()
     assert not (REPO / ".sdlc/claude/skills/backlog").exists()
-    assert (
-        '".sdlc/claude/skills:.claude/skills"' in (REPO / ".sdlc/scripts/sync-sdlc.sh").read_text()
-    )
+    assert "path .sdlc/claude/skills .claude/skills" in (REPO / ".sdlc/sync-paths.txt").read_text()
     assert "scripts/backlog-labels.sh" in SKILL.read_text()
     ls = subprocess.run(
         ["git", "ls-files", "-s", "scripts/backlog-labels.sh"],

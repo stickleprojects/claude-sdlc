@@ -68,6 +68,7 @@ Commit what the sync staged, plus the files you resolved, (`git diff --cached --
 
 - **Title:** `chore: sync claude-sdlc <old> → <new>`. If a breaking change needed edits here, use `chore!:` and say so.
 - **Body:**
+  - first, the line `sync check: …` the sync printed, and the lists under it that are not empty (it says whether the PR is exactly the release). If the sync printed none, run `.sdlc/scripts/sync-identical.sh origin/main HEAD`. <!-- rule: sdlc.sync-check-first -->
   - the versions from → to, with links to their release notes
   - the breaking changes and what was changed here for each
   - files where local edits were merged, and each conflict with how it was resolved

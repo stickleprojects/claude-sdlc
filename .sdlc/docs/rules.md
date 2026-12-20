@@ -210,6 +210,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `sdlc.never-handle-secrets` | Never ask for or handle a secret's value | nothing |
 | `sdlc.upgrade-steps` | Do every upgrade step; artifact changes go on their own change's PR; decisions go to their owner | `check: .sdlc/src/sdlc/cli.py::check_upgrade` |
 | `sdlc.no-framework-edits` | Don't edit framework files to make the sync pass | nothing |
+| `sdlc.sync-check-first` | Put the sync check's result at the top of the sync PR body | `test: tests/test_scenario.py::test_a_sync_says_whether_the_result_is_exactly_the_release` |
 | `sdlc.decline-reason` | Record a declined feature with the person's own reason | `check: .sdlc/src/sdlc/artifacts.py::check_features` |
 | `sdlc.list-declined` | After the update, list declined features once, without offering them | nothing |
 | `sdlc.not-now-or-not-for-us` | A no is either not now (nothing recorded) or not for us (recorded in .sdlc.toml) | `check: .sdlc/src/sdlc/artifacts.py::check_features` |
