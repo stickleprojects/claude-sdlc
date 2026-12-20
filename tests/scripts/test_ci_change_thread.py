@@ -155,7 +155,11 @@ def sync_thread(thread, tmp_path):
     for name in ("ci-change-thread.sh", "ci-changes.sh"):
         (scripts / name).write_text((REPO / ".sdlc/scripts" / name).read_text())
         (scripts / name).chmod(0o755)
-    commit(repo, "sync", {".sdlc/version": "o/fw@v1.1.0\n" + "a" * 40 + "\n", ".github/workflows/ci.yml": "v2\n"})
+    commit(
+        repo,
+        "sync",
+        {".sdlc/version": "o/fw@v1.1.0\n" + "a" * 40 + "\n", ".github/workflows/ci.yml": "v2\n"},
+    )
     state = tmp_path / "gh"
 
     def post(out=IDENTICAL, rc=0, checker=True, comments=(), summary=None, push=None):
@@ -179,7 +183,9 @@ def sync_thread(thread, tmp_path):
         if summary:
             env["GITHUB_STEP_SUMMARY"] = str(summary)
         head = git(repo, "rev-parse", "HEAD")
-        result = run(["bash", str(scripts / "ci-change-thread.sh"), "7", "main", head], cwd=repo, env=env)
+        result = run(
+            ["bash", str(scripts / "ci-change-thread.sh"), "7", "main", head], cwd=repo, env=env
+        )
         body = state / "posted-body"
         return result, body.read_text() if body.exists() else ""
 
@@ -190,10 +196,14 @@ def bot(body):
     return {"user": {"login": "github-actions[bot]"}, "body": body}
 
 
-def test_an_identical_result_is_in_the_thread_and_the_full_list_in_the_summary(sync_thread, tmp_path):
+def test_an_identical_result_is_in_the_thread_and_the_full_list_in_the_summary(
+    sync_thread, tmp_path
+):
     _, post = sync_thread
     summary = tmp_path / "summary.md"
-    result, body = post(IDENTICAL + "\nidentical to the release:\n  .sdlc/docs/a.md", summary=summary)
+    result, body = post(
+        IDENTICAL + "\nidentical to the release:\n  .sdlc/docs/a.md", summary=summary
+    )
     assert result.returncode == 0, result.stderr
     assert body.splitlines()[0].startswith("**CI change: needs approval.**")
     assert IDENTICAL in body and "Approved: <name>, <date>" in body
