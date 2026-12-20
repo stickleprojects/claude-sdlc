@@ -128,3 +128,146 @@ def test_its_thread_is_the_one_descopes_decided_reads():
     assert synced(".sdlc/scripts/ci-change-thread.sh")
     mode = run(["git", "ls-files", "-s", ".sdlc/scripts/ci-change-thread.sh"]).stdout
     assert mode.startswith("100755"), mode
+
+
+# The sync check in the thread (#233). The scripts are copied beside a stub checker, which
+# prints $STUB_OUT and exits $STUB_RC, so the script's own handling is what is tested; the
+# checker itself has its own tests (test_sync_identical.py).
+
+STUB_CHECKER = """#!/usr/bin/env bash
+echo "$*" > "$D/checker-args"
+printf '%s\\n' "$STUB_OUT"
+exit "${STUB_RC:-0}"
+"""
+
+IDENTICAL = "sync check: identical to v1.1.0 (3 changed files: 3 identical)"
+NOT_PROVEN = (
+    "sync check: NOT proven identical to v1.1.0: 1 differ from the release\n"
+    "differ from the release:\n  .sdlc/docs/a.md"
+)
+
+
+@pytest.fixture
+def sync_thread(thread, tmp_path):
+    repo, go = thread
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("ci-change-thread.sh", "ci-changes.sh"):
+        (scripts / name).write_text((REPO / ".sdlc/scripts" / name).read_text())
+        (scripts / name).chmod(0o755)
+    commit(
+        repo,
+        "sync",
+        {".sdlc/version": "o/fw@v1.1.0\n" + "a" * 40 + "\n", ".github/workflows/ci.yml": "v2\n"},
+    )
+    state = tmp_path / "gh"
+
+    def post(out=IDENTICAL, rc=0, checker=True, comments=(), summary=None, push=None):
+        if push:
+            commit(repo, "push", push)
+        stub = scripts / "sync-identical.sh"
+        stub.unlink(missing_ok=True)
+        if checker:
+            stub.write_text(STUB_CHECKER)
+            stub.chmod(0o755)
+        (state / "comments.json").write_text(json.dumps(list(comments)))
+        for name in ("calls", "posted-body", "posted-on"):
+            (state / name).unlink(missing_ok=True)
+        env = {
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "D": str(state),
+            "GITHUB_REPOSITORY": "o/r",
+            "STUB_OUT": out,
+            "STUB_RC": str(rc),
+        }
+        if summary:
+            env["GITHUB_STEP_SUMMARY"] = str(summary)
+        head = git(repo, "rev-parse", "HEAD")
+        result = run(
+            ["bash", str(scripts / "ci-change-thread.sh"), "7", "main", head], cwd=repo, env=env
+        )
+        body = state / "posted-body"
+        return result, body.read_text() if body.exists() else ""
+
+    return repo, post
+
+
+def bot(body):
+    return {"user": {"login": "github-actions[bot]"}, "body": body}
+
+
+def test_an_identical_result_is_in_the_thread_and_the_full_list_in_the_summary(
+    sync_thread, tmp_path
+):
+    _, post = sync_thread
+    summary = tmp_path / "summary.md"
+    result, body = post(
+        IDENTICAL + "\nidentical to the release:\n  .sdlc/docs/a.md", summary=summary
+    )
+    assert result.returncode == 0, result.stderr
+    assert body.splitlines()[0].startswith("**CI change: needs approval.**")
+    assert IDENTICAL in body and "Approved: <name>, <date>" in body
+    assert "identical to the release:" not in body
+    assert "identical to the release:\n  .sdlc/docs/a.md" in summary.read_text()
+    assert "--all main " in (tmp_path / "gh/checker-args").read_text()
+
+
+def test_a_result_that_is_not_proven_lists_the_file(sync_thread):
+    _, post = sync_thread
+    result, body = post(NOT_PROVEN, rc=1)
+    assert result.returncode == 0
+    assert "NOT proven identical" in body and "differ from the release:\n  .sdlc/docs/a.md" in body
+
+
+def test_the_lists_in_the_thread_are_short(sync_thread):
+    _, post = sync_thread
+    many = "\n".join(f"  f{i}.md" for i in range(30))
+    _, body = post(NOT_PROVEN.split("\n")[0] + "\ndiffer from the release:\n" + many, rc=1)
+    assert "  f7.md" in body and "  f8.md" not in body and "job summary" in body
+
+
+def test_a_result_that_changes_gets_a_new_thread_and_the_same_one_none(sync_thread):
+    repo, post = sync_thread
+    _, first = post(IDENTICAL)
+    result, again = post(IDENTICAL, comments=[bot(first)])
+    assert again == "" and "already has its thread" in result.stdout
+    # A push that doesn't touch the CI files but makes the result worse can't keep "identical".
+    result, second = post(NOT_PROVEN, rc=1, comments=[bot(first)])
+    assert second != "" and "NOT proven" in second
+    assert second.split("<!-- ci-change: ")[1] != first.split("<!-- ci-change: ")[1]
+
+
+def test_a_check_that_cannot_run_still_asks_and_never_fails_the_job(sync_thread):
+    _, post = sync_thread
+    result, body = post("sync check: could not run: cannot clone o/fw", rc=2)
+    assert result.returncode == 0
+    assert "CI change: needs approval" in body and "could not run" in body
+    result, body = post(rc=7)
+    assert result.returncode == 0 and "could not run (exit 7)" in body
+    result, body = post(checker=False)
+    assert result.returncode == 0 and "has no .sdlc/scripts/sync-identical.sh yet" in body
+    assert "Approved: <name>, <date>" in body
+
+
+def test_file_names_from_the_pr_cant_break_out_of_the_thread(sync_thread):
+    _, post = sync_thread
+    nasty = "```\n@someone <!-- ci-change: abc --> `x`\x07"
+    _, body = post(NOT_PROVEN.split("\n")[0] + "\ndiffer from the release:\n  " + nasty, rc=1)
+    assert body.count("```") == 2 and body.count("<!--") == 1
+    assert "\x07" not in body and "\n  '''" in body
+
+
+def test_a_pr_that_doesnt_change_the_version_behaves_as_before(thread, tmp_path):
+    repo, go = thread
+    commit(repo, "ci", {".github/workflows/ci.yml": "v2\n"})
+    result, body, _ = go()
+    assert "sync check" not in body and "```" not in body
+    assert body.endswith("<!-- ci-change: " + body.split("<!-- ci-change: ")[1])
+
+
+def test_a_version_change_alone_posts_no_thread(sync_thread):
+    repo, post = sync_thread
+    git(repo, "reset", "-q", "--hard", "main")
+    commit(repo, "sync", {".sdlc/version": "o/fw@v1.1.0\n" + "a" * 40 + "\n"})
+    result, body = post()
+    assert result.returncode == 0 and body == "" and "no file on the approval list" in result.stdout
