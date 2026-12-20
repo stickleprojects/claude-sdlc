@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from conftest import REPO
@@ -231,11 +233,33 @@ def test_descopes_status_clears_a_session_decision_once_approved(descopes):
 
 # --- a CI change needs a person's approval (ADR 0001, #293) -----------------------------------
 
-CI_CHANGE = "**CI change: needs approval.** This PR changes .github/workflows/sdlc-ci.yml."
+CI_CHANGE = (
+    "**CI change: needs approval.** This PR changes 1 file that set CI's rules:\n\n"
+    "- `.github/workflows/sdlc-ci.yml`\n\nRead the change."
+)
 
 
 def ci_thread(*replies, resolved=False):
     return descope_thread(*replies, first=CI_CHANGE, by="github-actions", resolved=resolved)
+
+
+@pytest.mark.parametrize(
+    "files, named",
+    [
+        ([f".github/workflows/sdlc-{n}.yml" for n in "abcde"], "sdlc-a.yml, "),
+        ([".github/workflows/" + "x" * 90 + ".yml"], "1 file(s)"),
+        ([], "approval. Reply"),
+    ],
+)
+def test_a_ci_status_fits_140_characters_and_ends_with_the_hint(descopes, files, named):
+    lines = "".join(f"- `{f}`\n" for f in files)
+    body = f"**CI change: needs approval.** This PR changes files:\n\n{lines}"
+    out = descopes([descope_thread(first=body, by="github-actions")]).stdout.strip()
+    assert len(out) <= 140
+    assert named in out
+    assert out.endswith(". Reply Approved: <name>, <date>")
+    if len(files) > 1:
+        assert re.search(r" \+\d more\.", out)
 
 
 def test_a_ci_change_waits_for_a_persons_approved_reply(descopes):
@@ -243,7 +267,7 @@ def test_a_ci_change_waits_for_a_persons_approved_reply(descopes):
     for thread in (ci_thread(), ci_thread(app)):
         result = descopes([thread])
         assert result.returncode == 1
-        assert result.stdout.startswith("A CI change needs a person's approval: This PR changes")
+        assert result.stdout.startswith(CI_STATUS[1])
         assert result.stdout.strip().endswith("Reply Approved: <name>, <date>")
         assert len(result.stdout.strip()) <= 140
     approved = note("kieron", "Read it.\n\nApproved: Kieron, 27 Nov", "2026-11-27T11:00:00Z")
@@ -277,7 +301,7 @@ def test_a_descope_from_either_reviewer_login_is_read(descopes):
 
 
 def test_descopes_status_clears_a_ci_change_once_approved(descopes):
-    status = ("failure", "A CI change needs a person's approval: This PR changes")
+    status = ("failure", "A CI change needs a person's approval: .github/workflows/sdlc-ci.yml")
     waiting = descopes([ci_thread()], status=status, script="status")
     assert "state=failure" in waiting.posted
     approved = note("kieron", "Approved: Kieron, 27 Nov", "2026-11-27T11:00:00Z")
@@ -422,7 +446,7 @@ def test_a_persons_resolve_doesnt_settle_session_decisions(descopes):
 
 # --- a CI change a person resolved without approving says what's missing (#406) ----------------
 
-CI_STATUS = ("failure", "A CI change needs a person's approval: This PR changes")
+CI_STATUS = ("failure", "A CI change needs a person's approval: .github/workflows/sdlc-ci.yml")
 
 
 def resolved_ci_thread(*replies, by=PERSON):

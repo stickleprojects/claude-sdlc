@@ -95,6 +95,7 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
        noted: (map(.body) | any(contains(\"<!-- ci-change-resolved -->\"))),
        last: (map(.createdAt) | max),
        first: (.[0].body | split(\"\\n\") | map(select(test(\"\\\\S\"))) | .[0] // \"\"),
+       files: [.[0].body | split(\"\\n\")[] | select(startswith(\"- \u0060\")) | split(\"\u0060\")[1]],
        people: [.[1:][] | select(.author.__typename == \"User\")
                  | {who: .author.login, at: .createdAt,
                     approved: (.body | test(\"Approved:\\\\s*\\\\S\"))}]}
@@ -107,9 +108,28 @@ short() {  # the finding's first line, without its markdown lead-in, for a statu
   text="${text#Descope: needs approval}"
   text="${text#Plan changes: needs approval}"
   text="${text#Session decisions: needs approval}"
-  text="${text#CI change: needs approval}"
   text="$(sed -E 's/^[.:]?\s*//' <<<"$text")"
   printf '%s' "${text:0:40}"
+}
+
+# A CI change's status names its files, as many as fit whole in GitHub's 140 characters (#421):
+# the thread's first line is too long to quote, and a cut one lost what it was about.
+ci_status() {  # <thread json>
+  local lead="A CI change needs a person's approval" hint=". Reply Approved: <name>, <date>"
+  local -a files
+  mapfile -t files < <(jq -r '.files[]' <<<"$1")
+  local n="${#files[@]}" room list="" try rest i
+  room=$((140 - ${#lead} - ${#hint} - 2))  # 2 for ": "
+  for ((i = 0; i < n; i++)); do
+    try="${list:+$list, }${files[i]}"
+    rest=""; ((i == n - 1)) || rest=" +$((n - i - 1)) more"
+    ((${#try} + ${#rest} <= room)) || break
+    list="$try"
+  done
+  if ((i < n)); then
+    if [[ -n "$list" ]]; then list+=" +$((n - i)) more"; else list="$n file(s)"; fi
+  fi
+  printf '%s%s%s\n' "$lead" "${list:+: $list}" "$hint"
 }
 
 # A CI change is also approved by a person's approving review of the head, given after the
@@ -182,7 +202,7 @@ while IFS= read -r thread; do
       echo "@$resolver resolved the CI-change thread but hasn't approved it: reply in it, then approve the PR"
       exit 1
     fi
-    echo "A CI change needs a person's approval: $(short "$first"). Reply Approved: <name>, <date>"
+    ci_status "$thread"
     exit 1
   fi
   reply="$(jq -r '.people | last | select(.) | "\(.who) \(.at)"' <<<"$thread")"
