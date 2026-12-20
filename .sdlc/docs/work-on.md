@@ -21,6 +21,19 @@ From anywhere in the repo, this:
 
 With `--no-start`, or with no terminal (run from a Claude session's tools), it sets up the copy and prints the command that starts Claude in it.
 
+## Work outside a change
+
+Some work belongs to no change, such as an ADR or a tooling chore. Name its branch:
+
+```
+.sdlc/scripts/work-on.sh --branch docs/adr-0005-team-roles
+.sdlc/scripts/work-on.sh --branch chore/board-milestones
+```
+
+It takes `docs/`, `chore/` or `fix/`. The copy is `.claude/worktrees/docs-adr-0005-team-roles` (the kind, then the name), from `origin/main`. There is no change folder or number, and the session has no `SDLC_CHANGE`. Everything else works as for a change: the same command reopens the copy, starts again from `main` once its PR has merged, and takes `--prompt`, `--no-start`, `--new-window` and `--here`. Title its PR to match, such as `docs: …`. `tidy-worktrees.py` cleans it up like any other copy.
+
+The plan gate doesn't hold code on these branches. Work that changes what the product does is still a change: start it with `/sdlc-intent`.
+
 ## Hand over the first prompt
 
 When a session finds work that belongs in its own change and the person asks for that work to start, it can hand over the first prompt:

@@ -114,6 +114,21 @@ def test_sync_records_version_and_keeps_consumer_files(consumer, framework_snaps
     assert (consumer / "Makefile").read_text() == (FIXTURE / "Makefile").read_text()
 
 
+def test_a_synced_project_can_start_work_outside_a_change(consumer, tmp_path):
+    # #423: work outside a change, such as an ADR, gets its own copy.
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "clone", "-q", "--bare", str(consumer), str(origin))
+    git(consumer, "remote", "add", "origin", str(origin))
+    result = run(
+        [".sdlc/scripts/work-on.sh", "--no-start", "--branch", "docs/adr-0005"],
+        cwd=consumer,
+        env={"SDLC_TERMINAL": ""},
+    )
+    assert result.returncode == 0, result.stderr
+    copy = consumer / ".claude/worktrees/docs-adr-0005"
+    assert git(copy, "branch", "--show-current") == "docs/adr-0005"
+
+
 def test_sync_marks_scripts_executable(consumer):
     modes = git(consumer, "ls-files", "-s", "*.sh").splitlines()
     assert modes and all(line.startswith("100755") for line in modes)
