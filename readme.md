@@ -171,6 +171,8 @@ The framework lives in one folder, `.sdlc/`: hooks, skills, templates, prompts, 
 
 It records the version in `.sdlc/version` and the installed files in `.sdlc/files`. Nothing else comes across, so write your project's own `CLAUDE.md`.
 
+**Is a sync PR exactly the release?** The sync ends with one line, `sync check: identical to v0.27.0 (…)` or `NOT proven identical to v0.27.0: …`, from `.sdlc/scripts/sync-identical.sh <base> <head>`. It sorts every file the PR changes: identical to the release (content and executable bit), removed because the release dropped it, an earlier local edit merged in correctly, differs, or not part of the release (a `Makefile` edit, an added workflow). It also lists missing framework files, local edits already on main and `.sdlc-local/` overrides of files the release changed. The framework repo comes from main's `.sdlc/version`, the file list is `.sdlc/sync-paths.txt` (the sync reads it too), and nothing from the PR is run. A reviewer then reads the PR as "identical to the release, plus its notes" (#233).
+
 **To change the pipeline for your project,** put your version of a skill, template, prompt or `REVIEW.md` in `.sdlc-local/` at the same path. It can be a whole file, or `<!-- extends -->` with only the blocks you change. The sync never writes there. See [.sdlc/docs/overrides.md](.sdlc/docs/overrides.md).
 
 **Test reports:** have your `make check` write them under `reports/`, and the `check` job keeps them with the run as the `reports` artifact, whether it passes or fails (#188). No workflow edit needed. With `SDLC_CHECK_AFTER_REVIEW` on, PRs' `check` runs with main's privileges, so it uploads nothing; pushes to main still do.
