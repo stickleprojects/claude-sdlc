@@ -36,6 +36,20 @@ flowchart LR
 
 It's used day to day on real projects, in Python, TypeScript and Godot game repos, and it improves with every release from what those projects find.
 
+## Documentation
+
+| To… | Read |
+|---|---|
+| See one change go through | [A worked example](docs/example.md) |
+| Set it up | [Getting started](#getting-started) |
+| Know who does what | [Roles](.sdlc/docs/roles.md) |
+| Change a default | [Settings](.sdlc/docs/settings.md), [overrides](.sdlc/docs/overrides.md) |
+| Take a shorter path | [Bug fast path](.sdlc/docs/bug-fast-path.md), [tooling path](.sdlc/docs/tooling-path.md) |
+| Work on several changes | [Copies of the code](.sdlc/docs/work-on.md), [change.toml](.sdlc/docs/change-file.md) |
+| Run it on your own runner | [Self-hosted runner](.sdlc/docs/self-hosted-runner.md), [stack needs](.sdlc/docs/stack-needs.md), [public repos](.sdlc/docs/public-repos.md) |
+| Give Claude its own identity | [Agent identity](.sdlc/docs/agent-identity.md), [setup walkthrough](.sdlc/docs/setup-agent-apps.md) |
+| See what's coming | [Roadmap](#roadmap), [status](docs/progress.md) |
+
 ## Why teams like it
 
 - **🧭 Every decision has an owner.** Product owners decide what and why (intent and spec). Engineers decide how (plan and code). Claude never approves or merges its own work. A hook blocks it, and GitHub's rules back the hook up.
@@ -88,6 +102,20 @@ sequenceDiagram
 ```
 
 **Who does what, step by step:** [.sdlc/docs/roles.md](.sdlc/docs/roles.md).
+
+## Agents
+
+Who does the AI work, and what each one is allowed to do:
+
+| Agent | What it does | Runs | Limits |
+|---|---|---|---|
+| Your Claude Code session | Drafts artifacts, builds, answers review findings, using the six skills | on your machine | Hooks block merges, approvals and pushes to `main` |
+| [Verifier](.sdlc/agents/verifier.md) (`sdlc-verifier`) | Checks a finished change against its spec and plan, criterion by criterion | a subagent, on Sonnet | Told to report, never fix; no file-editing tools |
+| *Spec from intent* | Opens the spec PR when an intent merges | CI | A person merges it |
+| Claude review | Reviews PRs against [.sdlc/REVIEW.md](.sdlc/REVIEW.md) | CI | Runs main's copy of its workflow |
+| `@claude` | Makes a change when someone asks on a PR or issue | CI | Only the owner and collaborators can trigger it |
+
+Claude can post under its own GitHub identity instead of yours: [agent identity](.sdlc/docs/agent-identity.md). To change what an agent is told for your project, use an [override](.sdlc/docs/overrides.md).
 
 ## What's inside
 
@@ -319,7 +347,7 @@ By hand: run `make sync-sdlc` (latest release) or `make sync-sdlc REF=main`, the
 
 ## Working on the framework
 
-Clone this repo and run `make setup && make check`. `make check` runs about 800 tests, none of which call Claude:
+Clone this repo and run `make setup && make check`. `make check` runs over 2,000 tests, none of which call Claude:
 
 | Layer | What | Where |
 |---|---|---|
@@ -359,13 +387,21 @@ gh workflow run release.yml -f dry_run=false -f trial="..."   # full checks and 
 
 ## Roadmap
 
-- [ ] **Maintain stage:** a deterministic metric check against a baseline, with response tiers (log, then read-only diagnosis, then a fix PR). Diagnoses are written as a new `intent.md`.
-- [ ] Test coverage for the framework's own scripts and hooks ([#117](../../issues/117)).
-- [ ] Block code edits before `plan.md` is committed ([#44](../../issues/44)).
-- [ ] Scheduled security scans whose findings become intents or fix PRs.
-- [ ] Managed settings for guardrails engineers can't override.
-- [ ] Identity federation with API billing for CI, so evals can run on every config change.
-- [ ] More agent adapters in `.sdlc/scripts/agent.sh`, and a second sample stack to prove the stack contract.
-- [ ] Terminal demo animations for each role: see [docs/demo-animation-plan.md](docs/demo-animation-plan.md).
+Planned work, from the open issues. No dates, and the order can change.
 
-Current status and paused work: [docs/progress.md](docs/progress.md).
+| Theme | What | Issues |
+|---|---|---|
+| Right-sized process | A tier for small chores; PR levels, so a title can't claim less than the PR holds; declared and bounded extras | [#411](https://github.com/stickleprojects/claude-sdlc/issues/411), [#256](https://github.com/stickleprojects/claude-sdlc/issues/256), [#409](https://github.com/stickleprojects/claude-sdlc/issues/409) |
+| Faster, cheaper runs | A regular pipeline review with metrics; re-reviewing only what changed; parallel milestone builds | [#255](https://github.com/stickleprojects/claude-sdlc/issues/255), [#297](https://github.com/stickleprojects/claude-sdlc/issues/297), [#396](https://github.com/stickleprojects/claude-sdlc/issues/396) |
+| Roles | Know who holds each role, and enforce it with CODEOWNERS | [#151](https://github.com/stickleprojects/claude-sdlc/issues/151) |
+| Maintain stage | Turn monitoring signals into new intents | [#15](https://github.com/stickleprojects/claude-sdlc/issues/15) |
+| Stable framework | Declare and test the public surface; cover the framework's own scripts; fix security findings | [#199](https://github.com/stickleprojects/claude-sdlc/issues/199), [#117](https://github.com/stickleprojects/claude-sdlc/issues/117), [#135](https://github.com/stickleprojects/claude-sdlc/issues/135) |
+| Trackers | Connect the flow to Jira or similar, with deploy columns | [#67](https://github.com/stickleprojects/claude-sdlc/issues/67), [#66](https://github.com/stickleprojects/claude-sdlc/issues/66) |
+
+Ideas without an issue yet: scheduled security scans, managed settings that engineers can't override, and more agent adapters with a second sample stack.
+
+Everything open: [issues labelled `pipeline`](https://github.com/stickleprojects/claude-sdlc/issues?q=is%3Aopen+label%3Apipeline). Current status: [docs/progress.md](docs/progress.md).
+
+## License
+
+[MIT](LICENSE). Use it, change it and sell what you build with it, commercially too. Keep the copyright and license notice with any copy of the framework; the sync puts it in your repo as `.sdlc/LICENSE`.

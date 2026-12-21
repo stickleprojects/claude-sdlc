@@ -1,6 +1,6 @@
 # Progress
 
-Status as of 2026-11-11 (v0.9.1). This is a living log: update it whenever the pipeline changes or a stage is paused.
+Status as of 2026-12-21 (v0.27.0). This is a living log: update it whenever the pipeline changes or a stage is paused.
 
 ## Two kinds of repo
 
@@ -20,12 +20,23 @@ Status as of 2026-11-11 (v0.9.1). This is a living log: update it whenever the p
 
 ## What works
 
-- **CI** (`make check`): lint, about 600 tests, artifact validation (required sections, approved descopes, a definition of done, readable requirements and criteria in new work), and a check that scripts are committed as executable.
+- **CI** (`make check`): lint, over 2,000 tests, artifact validation (required sections, approved descopes, a definition of done, readable requirements and criteria in new work), and a check that scripts are committed as executable.
 - **AI PR review**: follows [.sdlc/REVIEW.md](../.sdlc/REVIEW.md). It quotes the text each finding refers to, says who decides, and keeps one summary comment. It also checks every clause of a requirement against the criteria and the plan, with a cheap clause check in CI (one small-model call per change).
 - **Skills**: six entry skills (`/sdlc-intent`, `/sdlc-plan`, `/sdlc-build`, `/sdlc-pr`, `/sdlc-next`, `/sdlc`) route each change to the right next step.
 - **Guardrail hooks**: protected paths, format on edit, and a production gate (no deploys to production, no pushes to `main`, no merges or approvals by the agent). A bug's failing test locks once it's committed.
 - **GitHub setup**: branch protection, CODEOWNERS, the token secret, Actions permissions, labels, `.gitignore` and the agent's own App identity, all scripted in `.sdlc/scripts/bootstrap-github.sh`.
 - **Upgrades**: `/sdlc` syncs with three-way merges of local edits, and carries out each release's upgrade steps with the person.
+
+## Since v0.9.1
+
+The [release notes](release-notes/) have the detail.
+
+| Version | What changed |
+|---|---|
+| v0.10–v0.12 | Claude review required on the latest commit; framework moved into `.sdlc/` with project overrides; commands renamed `sdlc-*` |
+| v0.13–v0.18 | No code before the plan; one-PR bug fast path; `make local-check` |
+| v0.20–v0.23 | Review runs main's copy of its workflow (ADR 0001); CI changes need a person's approval; several changes side by side |
+| v0.24–v0.27 | `change.toml` on every change, with its stage; one branch per change (ADR 0002); auto-merge for every PR when turned on |
 
 ## Earlier: product-owner review (since reworked)
 
