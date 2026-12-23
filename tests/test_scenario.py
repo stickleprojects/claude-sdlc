@@ -129,6 +129,24 @@ def test_a_synced_project_can_start_work_outside_a_change(consumer, tmp_path):
     assert git(copy, "branch", "--show-current") == "docs/adr-0005"
 
 
+def test_a_synced_project_can_start_a_chore_and_refuses_a_number_for_one(consumer, tmp_path):
+    # #411: a chore has a name and no change folder; the flag says which it is.
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "clone", "-q", "--bare", str(consumer), str(origin))
+    git(consumer, "remote", "add", "origin", str(origin))
+    env = {"SDLC_TERMINAL": ""}
+    result = run(
+        [".sdlc/scripts/work-on.sh", "--no-start", "--chore", "fix-typos"], cwd=consumer, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    copy = consumer / ".claude/worktrees/fix-typos"
+    assert git(copy, "branch", "--show-current") == "chore/fix-typos"
+    assert "This is a chore: branch chore/fix-typos" in result.stdout
+    assert "40 changed lines and 3 files" in result.stdout
+    bad = run([".sdlc/scripts/work-on.sh", "--no-start", "123"], cwd=consumer, env=env)
+    assert bad.returncode == 2 and "--chore <name>" in bad.stderr
+
+
 def test_sync_marks_scripts_executable(consumer):
     modes = git(consumer, "ls-files", "-s", "*.sh").splitlines()
     assert modes and all(line.startswith("100755") for line in modes)
