@@ -101,6 +101,12 @@ def test_plan_first_lets_a_chore_branch_through_even_when_its_name_is_a_changes_
     assert plan_first(plan_tree, "chore/z", ["src/a.py"]).returncode == 0
 
 
+@pytest.mark.parametrize("branch", ["chore/sync-sdlc-0a1b2c3", "chore/sdlc-trial-0a1b2c3"])
+def test_plan_first_passes_a_sync_or_trial_branch_with_code(plan_tree, branch):
+    result = plan_first(plan_tree, branch, ["src/a.py", ".sdlc/hooks/x.sh"])
+    assert result.returncode == 0 and "isn't a change's branch" in result.stdout
+
+
 def test_the_pr_title_job_holds_a_chore_to_its_limits_from_mains_settings():
     workflow = (REPO / ".github/workflows/sdlc-pr-title.yml").read_text()
     assert '.sdlc/scripts/check-chore.sh "$HEAD_REF" "$TITLE" "$BASE_SHA"' in workflow
