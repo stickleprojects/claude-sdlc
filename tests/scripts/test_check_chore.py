@@ -184,6 +184,30 @@ def test_it_reads_a_merge_commit_as_the_pr_does(repo):
     assert result.returncode == 4, result.stdout
 
 
+@pytest.mark.parametrize("branch", ["chore/sync-sdlc-0a1b2c3", "chore/sdlc-trial-0a1b2c3"])
+def test_a_sync_or_trial_branch_is_exempt_even_big_and_on_guarded_paths(repo, branch):
+    files = {".sdlc/hooks/gate.sh": lines(90), ".github/workflows/ci.yml": lines(90)}
+    result = check(repo, files, branch=branch, title="chore: sync pipeline")
+    assert result.returncode == 0, result.stdout
+    assert "framework sync or trial" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "chore/syncish",
+        "chore/sync-sdlc",
+        "chore/sync-sdlc-",
+        "chore/sdlc-trial",
+        "chore/sdlc-trials",
+        "chore/my-sync-sdlc-x",
+    ],
+)
+def test_near_misses_of_the_exempt_names_are_still_held(repo, branch):
+    result = check(repo, {".sdlc/hooks/gate.sh": "y\n"}, branch=branch)
+    assert result.returncode == 1 and "guarded path" in result.stdout
+
+
 def test_usage():
     assert run(["bash", str(SCRIPT), "chore/x", "chore: x"]).returncode == 2
 

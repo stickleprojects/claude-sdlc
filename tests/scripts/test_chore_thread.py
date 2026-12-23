@@ -118,6 +118,14 @@ def test_no_thread_where_a_person_cant_approve_it(thread, branch, title, path):
     assert result.returncode == 0 and body == ""
 
 
+@pytest.mark.parametrize("branch", ["chore/sync-sdlc-0a1b2c3", "chore/sdlc-trial-0a1b2c3"])
+def test_a_sync_or_trial_branch_gets_no_thread(thread, branch):
+    repo, go = thread
+    commit(repo, "sync", {"src/app.py": "".join(f"{i}\n" for i in range(90))})
+    result, body, _ = go(branch=branch)
+    assert result.returncode == 0 and body == ""
+
+
 def test_it_tries_the_next_file_and_fails_when_none_takes_it(thread):
     repo, go = thread
     commit(repo, "big", {f"src/f{i}.py": "x\n" for i in range(4)})

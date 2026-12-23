@@ -20,6 +20,9 @@
 # posts `Chore over cap: needs approval` (chore-thread.sh) and descopes-decided.sh holds
 # `claude-review` until a person replies `Approved: <name>, <date>`. Any other failure is final.
 #
+# Exempt: branches `chore/sync-sdlc-<x>` (a framework sync) and `chore/sdlc-trial-<x>` (a consumer
+# trial) pass with a notice, as a non-chore branch does. Nothing else under chore/ is.
+#
 # Settings are CLAUDE.md lines, read from SDLC_CLAUDE_MD (CI passes main's copy, so a PR can't
 # change its own limits; default ./CLAUDE.md):
 #   Chore limits: <lines> <files>        default 40 3
@@ -43,6 +46,15 @@ if [[ "$what" != chore || "$branch" != chore/* ]]; then
   echo "ok: $branch isn't a chore branch"
   exit 0
 fi
+
+# A framework sync and a consumer trial are branches of the pipeline itself: they change the
+# hooks and workflows by design, so they are no chores and aren't held to the limits (Kieron,
+# 23 Dec 2026). Only these two prefixes, with a name after them; any other chore/ branch is held.
+case "$branch" in
+  chore/sync-sdlc-?* | chore/sdlc-trial-?*)
+    echo "ok: $branch is a framework sync or trial, not held to the chore limits"
+    exit 0 ;;
+esac
 
 setting() {  # the last `<Name>: value` line (a leading "- " allowed) of CLAUDE.md, or nothing
   sed -nE "s/^(- )?$1: *(.*[^[:space:]])[[:space:]]*\$/\\2/p" "$claude_md" 2>/dev/null | tail -1
