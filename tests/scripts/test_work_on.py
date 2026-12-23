@@ -850,3 +850,172 @@ def test_branch_refuses_a_bad_name_or_a_change(world, args):
     world.clone()
     assert world.work_on(*args).returncode == 2
     assert not (world.root / ".claude/worktrees").exists()
+
+
+# --- --change and --chore (#411) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "number", ["123 ", "123", "12345", "0063 ", " 0063", "garden", "chore/x", ""]
+)
+def test_change_mode_takes_exactly_four_digits_and_hints_at_chore(world, number):
+    world.clone()
+    for flags in ((), ("--change",)):
+        result = world.work_on(*flags, number)
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert f"the change's number is four digits, e.g. 0063: {number}" in result.stderr
+        assert "--chore <name>" in result.stderr
+    assert not (world.root / ".claude/worktrees").exists()
+
+
+def test_a_number_with_change_is_the_same_as_without(world):
+    world.branch(f"build/{SLUG}")
+    world.clone()
+    result = world.work_on("--change", "0063")
+    assert result.returncode == 0, result.stderr
+    assert on(world.copy) == f"build/{SLUG}"
+
+
+@pytest.mark.parametrize(
+    "name", ["0063", "123", "12345", "123 ", "Tidy", "tidy_x", "-x", "x-", "a--b"]
+)
+def test_a_chore_name_must_be_kebab_case_starting_with_a_letter(world, name):
+    world.clone()
+    result = world.work_on("--chore", name)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "chore" in result.stderr
+    assert not (world.root / ".claude/worktrees").exists()
+    assert not git(world.root, "branch", "--list", "chore/*")
+
+
+def test_a_digits_name_for_a_chore_points_at_the_change_form(world):
+    world.clone()
+    result = world.work_on("--chore", "0063")
+    assert "work-on.sh 0063" in result.stderr
+
+
+def test_a_chore_named_like_a_changes_title_is_refused_with_the_number(world):
+    world.clone()  # origin/main has changes/0063-garden
+    for given in ("garden", "chore/garden"):
+        result = world.work_on("--chore", given)
+        assert result.returncode == 2, result.stderr
+        assert "did you mean work-on.sh 0063?" in result.stderr
+    assert not (world.root / ".claude/worktrees/garden").exists()
+    assert not git(world.root, "branch", "--list", "chore/garden")
+
+
+def test_a_chore_whose_name_only_contains_a_title_is_fine(world):
+    world.clone()
+    result = world.work_on("--chore", "garden-path")
+    assert result.returncode == 0, result.stderr
+
+
+def test_change_and_chore_together_are_bad_usage_in_either_order(world):
+    world.clone()
+    for args in (
+        ("--change", "--chore", "tidy"),
+        ("--chore", "--change", "0063"),
+        ("--chore", "--change", "tidy"),
+    ):
+        result = world.work_on(*args)
+        assert result.returncode == 2 and "--change and --chore don't go together" in result.stderr
+    assert not (world.root / ".claude/worktrees").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--chore",),
+        ("--chore", "tidy", "chore/tidy"),  # a chore has no second argument
+        ("--chore", "tidy", "0063"),
+        ("--chore", "--branch", "chore/tidy"),
+        ("--chore", "tidy", "--branch", "chore/tidy"),
+    ],
+)
+def test_chore_takes_one_name_and_nothing_else(world, args):
+    world.clone()
+    assert world.work_on(*args).returncode == 2
+    assert not (world.root / ".claude/worktrees").exists()
+
+
+@pytest.mark.parametrize("given", ["tidy-comments", "chore/tidy-comments"])
+def test_chore_makes_a_copy_named_for_it_on_chore_branch_from_main(world, given):
+    world.clone()
+    result = world.work_on("--chore", given)
+    assert result.returncode == 0, result.stderr
+    copy = world.root / ".claude/worktrees/tidy-comments"
+    assert on(copy) == "chore/tidy-comments"
+    assert git(copy, "rev-parse", "HEAD") == git(world.root, "rev-parse", "origin/main")
+    assert "Start Claude in it with:" in result.stdout
+    assert "SDLC_CHANGE=''" in result.stdout, "no change"
+
+
+def test_chore_composes_with_no_start_and_a_prompt_comes_after_the_chore_note(world):
+    world.clone()
+    result = world.work_on("--chore", "tidy-comments", "--no-start")
+    assert result.returncode == 0, result.stderr
+    assert "and give it this prompt:" in result.stdout
+
+
+def test_the_chore_session_is_told_it_is_a_chore_and_the_limits(world):
+    world.clone()
+    result = world.work_on_in_a_terminal("--chore", "tidy-comments", SDLC_CHANGE=SLUG)
+    assert result.returncode == 0, result.stdout
+    started = world.log.read_text()
+    assert "ARG chore tidy comments" in started
+    assert "SDLC_CHANGE= " in started, "the calling session's change isn't handed on"
+    assert "This is a chore: branch chore/tidy-comments" in started
+    assert "40 changed lines and 3 files" in started, "the defaults"
+    assert ".sdlc/hooks/" in started and ".sdlc/sync-paths.txt" in started
+    assert "this needs a change: start with /sdlc-intent" in started
+    assert "chore: <summary>" in started
+
+
+def test_the_chore_note_gives_the_repos_own_limits_from_main(world):
+    world.on_main(
+        {"CLAUDE.md": "# x\n\nChore limits: 15 2\nChore guarded paths: src/core/ deploy.sh\n"}
+    )
+    world.clone()
+    result = world.work_on_in_a_terminal("--chore", "tidy-comments")
+    assert result.returncode == 0, result.stdout
+    started = world.log.read_text()
+    assert "15 changed lines and 2 files" in started
+    assert "none of these paths: src/core/ deploy.sh." in started
+
+
+def test_a_handed_over_prompt_follows_the_chore_note(world):
+    world.clone()
+    result = world.work_on_in_a_terminal("--chore", "tidy-comments", "--prompt", "fix the typo")
+    assert result.returncode == 0, result.stdout
+    started = world.log.read_text()
+    assert started.index("This is a chore") < started.index("Handed over by another Claude")
+    assert "fix the typo" in started
+
+
+def test_chore_reopens_its_copy_and_restarts_from_main_once_merged(world):
+    world.clone()
+    assert world.work_on("--chore", "tidy-comments").returncode == 0
+    copy = world.root / ".claude/worktrees/tidy-comments"
+    commit(copy, "tidy", {"notes.txt": "x\n"})
+    head = git(copy, "rev-parse", "HEAD")
+    again = world.work_on("--chore", "tidy-comments")
+    assert again.returncode == 0, again.stderr
+    assert git(copy, "rev-parse", "HEAD") == head, "unmerged work stays"
+    world.env["GH_PRS"] = merged(head, head="chore/tidy-comments")
+    main_moves(world)
+    result = world.work_on("--chore", "tidy-comments")
+    assert result.returncode == 0, result.stderr
+    assert on(copy) == "chore/tidy-comments"
+    assert git(copy, "rev-parse", "HEAD") == git(world.root, "rev-parse", "origin/main")
+
+
+def test_chore_opens_a_window_that_runs_it_again_as_a_chore(world, tmp_path):
+    world.clone()
+    result = world.work_on(
+        "--chore", "tidy-comments", "--prompt", "fix it", **_counting_terminal(tmp_path)
+    )
+    assert result.returncode == 0, result.stderr
+    assert "opened a window for chore tidy comments" in result.stdout
+    _wait_for(tmp_path / "term.done")
+    out = (tmp_path / "term.out").read_text()
+    assert "fix it" in out and "This is a chore" in out and "tidy-comments" in out

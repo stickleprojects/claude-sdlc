@@ -81,6 +81,19 @@ def test_a_finished_copy_is_listed_then_removed_with_go_and_its_own_files_saved(
     assert "build/0063-garden" in git(repo.path, "branch", "--list"), "the branch stays"
 
 
+def test_a_merged_chore_copy_is_removed_and_an_unmerged_one_stays(repo):
+    """#411: a chore's copy is .claude/worktrees/<name> on chore/<name>, with no number."""
+    done = repo.copy("tidy-comments", "chore/tidy-comments")
+    repo.pr("chore/tidy-comments", "MERGED", git(done, "rev-parse", "HEAD"))
+    open_ = repo.copy("fix-typos", "chore/fix-typos")
+    repo.pr("chore/fix-typos", "OPEN", git(open_, "rev-parse", "HEAD"))
+    listed = repo.tidy()
+    assert line(listed, "tidy-comments") == "remove  tidy-comments (chore/tidy-comments)"
+    assert line(listed, "fix-typos") == "keep    fix-typos: open PR"
+    assert repo.tidy("--go").returncode == 0
+    assert not done.exists() and open_.exists()
+
+
 @pytest.mark.parametrize(
     "case, why",
     [
