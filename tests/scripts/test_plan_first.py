@@ -93,6 +93,23 @@ def test_plan_first_skips_branches_that_arent_a_change(plan_tree, branch):
     assert result.returncode == 0 and "isn't a change's branch" in result.stdout
 
 
+def test_plan_first_lets_a_chore_branch_through_even_when_its_name_is_a_changes_title(plan_tree):
+    """#411: chore/x is not #185's unnumbered change branch (build/x for changes/0003-x)."""
+    assert plan_first(plan_tree, "build/x", ["src/a.py"]).returncode == 1  # #185 still refuses
+    result = plan_first(plan_tree, "chore/x", ["src/a.py"])
+    assert result.returncode == 0 and "isn't a change's branch" in result.stdout
+    assert plan_first(plan_tree, "chore/z", ["src/a.py"]).returncode == 0
+
+
+def test_the_pr_title_job_holds_a_chore_to_its_limits_from_mains_settings():
+    workflow = (REPO / ".github/workflows/sdlc-pr-title.yml").read_text()
+    assert '.sdlc/scripts/check-chore.sh "$HEAD_REF" "$TITLE" "$BASE_SHA"' in workflow
+    assert (
+        'SDLC_CLAUDE_MD="$RUNNER_TEMP/base-claude.md"' in workflow.split("A chore stays small")[1]
+    )
+    assert "rc == 4" in workflow, "over the cap only is a person's call, not a pr-title failure"
+
+
 def test_the_pr_title_job_runs_the_plan_check():
     workflow = (REPO / ".github/workflows/sdlc-pr-title.yml").read_text()
     assert "HEAD_REF: ${{ github.event.pull_request.head.ref }}" in workflow

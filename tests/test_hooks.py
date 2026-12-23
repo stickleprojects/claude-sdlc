@@ -730,3 +730,13 @@ def test_the_dispatcher_runs_the_plan_gate(plan_repo):
         shutil.copy2(REPO / ".sdlc/scripts" / name, plan_repo / ".sdlc/scripts" / name)
     payload = {"tool_name": "Write", "tool_input": {"file_path": str(plan_repo / "src/x.py")}}
     assert dispatch("PreToolUse", payload, plan_repo).returncode == 2
+
+
+def test_plan_gate_leaves_a_chore_branch_alone_even_when_its_name_is_a_changes_title(plan_repo):
+    """#411: chore/<name> is never #185's unnumbered change branch, whatever the name."""
+    from conftest import git
+
+    git(plan_repo, "switch", "-q", "-c", "chore/x")  # changes/0003-x exists in plan_repo
+    assert plan_gate(plan_repo, "src/x.py").returncode == 0
+    git(plan_repo, "switch", "-q", "-c", "build/x")
+    assert plan_gate(plan_repo, "src/x.py").returncode == 2, "#185 still blocks the old form"

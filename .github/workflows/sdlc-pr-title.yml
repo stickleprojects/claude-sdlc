@@ -3,6 +3,7 @@
 # changes a gate artifact (intent, bug, spec or plan) must also say so in its type (#46).
 # The same job holds "no code before the plan" (#44): a change's branch that changes code needs
 # its plan.md, which the plan-gate hook alone can't guarantee.
+# A chore/<name> PR is held to the chore limits (#411).
 # And it checks that a change's PR sets change.toml's stage to the one its files deliver
 # (ADR 0002, #401).
 name: PR title
@@ -49,6 +50,26 @@ jobs:
           git show "$BASE_SHA:CLAUDE.md" > "$RUNNER_TEMP/base-claude.md" 2>/dev/null || : > "$RUNNER_TEMP/base-claude.md"
           SDLC_CLAUDE_MD="$RUNNER_TEMP/base-claude.md" \
             .sdlc/scripts/check-plan-first.sh "$HEAD_REF" < "$RUNNER_TEMP/files.txt"
+      # A chore (#411): a PR from chore/<name> is a few lines with no new behaviour, and CI sets
+      # the limits (check-chore.sh), from main's CLAUDE.md so a PR can't change its own. Over the
+      # line or file limit only (exit 4) isn't failed here: a person may approve it, in the thread
+      # the review job posts, and `claude-review` holds the merge until they do (chore-thread.sh).
+      - name: A chore stays small
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE_SHA"
+          git show "$BASE_SHA:CLAUDE.md" > "$RUNNER_TEMP/base-claude.md" 2>/dev/null || : > "$RUNNER_TEMP/base-claude.md"
+          rc=0
+          SDLC_CLAUDE_MD="$RUNNER_TEMP/base-claude.md" \
+            .sdlc/scripts/check-chore.sh "$HEAD_REF" "$TITLE" "$BASE_SHA" || rc=$?
+          if ((rc == 4)); then
+            echo "::notice::Over its size limit: claude-review waits for a person to approve this chore, or it needs a change."
+          elif ((rc != 0)); then
+            exit "$rc"
+          fi
       # change.toml's stage is the one the PR's files deliver (ADR 0002, #401). Main's commit
       # gives the stage already merged, for a PR that only edits an earlier artifact.
       - name: change.toml says the stage the PR delivers

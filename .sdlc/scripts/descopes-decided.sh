@@ -27,6 +27,9 @@
 #     or tried it, and the review saw it resolved and checked. GitHub gives no time for a resolve,
 #     so a later review alone doesn't show it saw one. Plan changes, session decisions and CI
 #     changes still need a reply.
+# A `Chore over cap: needs approval` thread (#411) is settled the same way as a CI change: the review
+# job posts it (chore-thread.sh) when check-chore.sh says a chore is over its line or file limit,
+# and only a person's approval settles it. A guarded path or a deleted test is never approvable.
 # A CI change thread a person resolved without approving gets its own message (#406): resolving
 # settles nothing, and the status says what does. With CI_CHANGE_REPLY=1 (the review job and
 # descopes-status.sh set it) the thread also gets one reply saying so, marked so it's posted once.
@@ -84,11 +87,13 @@ threads="$(gh api graphql --paginate -f query="$query" -F owner="${repo%%/*}" \
     | (if .resolvedBy.__typename == \"User\" then .resolvedBy.login else null end) as \$resolver
     | .comments.nodes
     | select(length > 0)
-    | select(.[0].body | test(\"${lead}(Descope|Plan changes|Session decisions|CI change): needs approval\"))
+    | select(.[0].body | test(\"${lead}(Descope|Plan changes|Session decisions|CI change|Chore over cap): needs approval\"))
     | (.[0].body | test(\"${lead}CI change: needs approval\")) as \$ci
+    | (.[0].body | test(\"${lead}Chore over cap: needs approval\")) as \$chore
     | select(.[0].author.login // \"\" | sub(\"\\\\[bot\\\\]\$\"; \"\") as \$l
-             | if \$ci then \$l == \"$ci_login\" else (\$l | IN($logins_json[])) end)
+             | if (\$ci or \$chore) then \$l == \"$ci_login\" else (\$l | IN($logins_json[])) end)
     | {kind: (if \$ci then \"CI change\"
+              elif \$chore then \"chore cap\"
               elif (.[0].body | test(\"${lead}Session decisions: needs approval\")) then \"session decision\"
               elif (.[0].body | test(\"${lead}Plan changes: needs approval\")) then \"plan change\" else \"descope\" end),
        resolved: \$resolved, resolver: \$resolver, id: .[0].databaseId, posted: .[0].createdAt,
@@ -185,21 +190,26 @@ while IFS= read -r thread; do
       descope) decided+=("approved by @$approval") ;;
       "plan change") decided+=("plan changes approved by @$approval") ;;
       "CI change") decided+=("CI change approved by @$approval") ;;
+      "chore cap") decided+=("chore cap approved by @$approval") ;;
       *) decided+=("session decisions approved by @$approval") ;;
     esac
     continue
   fi
-  if [[ "$kind" == "CI change" ]]; then  # nothing to build: only a person's approval settles it
+  if [[ "$kind" == "CI change" || "$kind" == "chore cap" ]]; then  # nothing to build: only a person's approval settles it
     load_reviews
     approval="$(review_approval "$thread")"
     if [[ -n "$approval" ]]; then
-      decided+=("CI change approved by @$approval")
+      decided+=("$kind approved by @$approval")
       continue
     fi
     resolver="$(jq -r '.resolver // ""' <<<"$thread")"
     if [[ -n "$resolver" ]]; then  # a person resolved it: resolving settles nothing (#406)
-      note_resolved "$thread" "$resolver"
-      echo "@$resolver resolved the CI-change thread but hasn't approved it: reply in it, then approve the PR"
+      [[ "$kind" == "CI change" ]] && note_resolved "$thread" "$resolver"
+      echo "@$resolver resolved the $( [[ "$kind" == "CI change" ]] && echo CI-change || echo chore-cap ) thread but hasn't approved it: reply in it, then approve the PR"
+      exit 1
+    fi
+    if [[ "$kind" == "chore cap" ]]; then  # a chore over its cap is a change, or a person's call (#411)
+      echo "A chore is over its cap: start with /sdlc-intent for a change, or reply Approved: <name>, <date>"
       exit 1
     fi
     ci_status "$thread"

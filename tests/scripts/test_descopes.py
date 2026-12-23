@@ -518,3 +518,71 @@ def test_a_resolved_ci_change_is_settled_by_an_approved_reply(descopes):
     result = descopes([resolved_ci_thread(approved)])
     assert result.returncode == 0
     assert "CI change approved by @kieron" in result.stdout
+
+
+# --- a chore over its cap needs a person's approval (#411) --------------------------------------
+
+CHORE_CAP = (
+    "**Chore over cap: needs approval.** This chore changes 51 line(s), over its limit.\n\n"
+    "Read the diff."
+)
+
+
+def chore_thread(*replies, by="github-actions", resolved=False, resolved_by=None):
+    return descope_thread(
+        *replies, first=CHORE_CAP, by=by, resolved=resolved, resolved_by=resolved_by
+    )
+
+
+def test_an_over_cap_chore_holds_the_merge_until_a_person_approves(descopes):
+    result = descopes([chore_thread()])
+    assert result.returncode == 1
+    assert result.stdout.strip() == (
+        "A chore is over its cap: start with /sdlc-intent for a change, or reply "
+        "Approved: <name>, <date>"
+    )
+    assert len(result.stdout.strip()) <= 140
+
+
+def test_a_person_approves_an_over_cap_chore(descopes):
+    approved = note(
+        "kieron", "Fine, it's one rename.\n\nApproved: Kieron, 2026-12-19", "2026-11-13T11:00:00Z"
+    )
+    result = descopes([chore_thread(approved)])
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.strip() == "descopes decided: chore cap approved by @kieron (2026-11-13)"
+
+
+def test_resolving_or_a_plain_reply_doesnt_approve_an_over_cap_chore(descopes):
+    said = note("kieron", "Looks small to me.", "2026-11-13T11:00:00Z")
+    assert descopes([chore_thread(said)], reviewed="2026-11-13T12:00:00Z").returncode == 1
+    resolved = descopes(
+        [chore_thread(resolved=True, resolved_by=PERSON)], reviewed="2026-11-13T12:00:00Z"
+    )
+    assert resolved.returncode == 1
+    assert resolved.stdout.strip() == (
+        "@kieron resolved the chore-cap thread but hasn't approved it: "
+        "reply in it, then approve the PR"
+    )
+    assert "replies" not in resolved.posted, "the CI-change note isn't posted for a chore"
+
+
+def test_an_agent_cant_approve_an_over_cap_chore_by_posting_the_thread_itself(descopes):
+    """Only the job's login starts the thread: the reviewer's copy (or a person's) is no gate."""
+    approved = note("kieron", "Approved: Kieron, 2026-12-19", "2026-11-13T11:00:00Z")
+    assert (
+        descopes([chore_thread(approved, by="claude")]).stdout.strip() == "no descopes to approve"
+    )
+
+
+def test_a_person_s_reply_and_approving_review_settles_an_over_cap_chore(descopes):
+    result = descopes([chore_thread(READ_IT)], reviews=[review()])
+    assert result.returncode == 0, result.stdout
+    assert "chore cap approved by @po" in result.stdout
+
+
+def test_the_status_check_owns_an_over_cap_chore_status(descopes):
+    status = ("failure", "A chore is over its cap: start with /sdlc-intent for a change, or reply")
+    approved = note("kieron", "Approved: Kieron, 2026-12-19", "2026-11-13T11:00:00Z")
+    cleared = descopes([chore_thread(approved)], status=status, script="status")
+    assert "state=success" in cleared.posted
