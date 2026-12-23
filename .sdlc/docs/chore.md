@@ -49,4 +49,4 @@ It opens `.claude/worktrees/fix-typos` on `chore/fix-typos`, from `origin/main`,
 
 ## Existing `chore/` branches
 
-Before this, `chore/...` was a free name for maintenance. Every such branch is held to these limits now. A framework sync PR changes hooks and workflows, which are guarded, so it can't be a chore: don't name its branch `chore/...`.
+Before this, `chore/...` was a free name for maintenance. Every such branch is held to these limits now, with two exceptions: `chore/sync-sdlc-<x>` (a framework sync) and `chore/sdlc-trial-<x>` (a consumer trial) change guarded paths by design, so CI doesn't hold them to the limits. No other `chore/` name is exempt.
