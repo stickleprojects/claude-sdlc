@@ -31,7 +31,8 @@ description="${current#*$'\t'}"
 ours=""
 [[ "$state" == failure && ( "$description" == *descope* || "$description" == *"plan change"* ||
   "$description" == *"session decision"* || "$description" == *"CI change"* ||
-  "$description" == *"CI-change"* ) ]] && ours=1
+  "$description" == *"CI-change"* || "$description" == *"over its cap"* ||
+  "$description" == *"chore-cap"* ) ]] && ours=1
 if [[ "$state" != success && -z "$ours" ]]; then
   echo "descopes-status: claude-review is '${state:-unset}' on $sha; the review job owns it, leaving it"
   exit 0

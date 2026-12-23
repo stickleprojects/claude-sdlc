@@ -116,6 +116,14 @@ jobs:
       # left unflagged.
       - name: Ask a person to approve a CI change
         run: .sdlc/scripts/ci-change-thread.sh "$PR" "$BASE" "$HEAD_SHA"
+      # A chore over its line or file limit (#411) needs a person's approval too, in one thread
+      # the job posts (.sdlc/scripts/chore-thread.sh); `claude-review` waits for it. The limits
+      # come from main's CLAUDE.md, so a PR can't change its own. Nothing to ask for any other PR.
+      - name: Ask a person to approve an over-cap chore
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: .sdlc/scripts/chore-thread.sh "$PR" "$BASE" "$HEAD_SHA" "$HEAD_REF" "$TITLE"
       # Clause coverage (#47): when the PR changes a spec.md or plan.md, check each changed
       # requirement's clauses with one small-model call each (.sdlc/scripts/clause-check.sh), and
       # hand the list to the review. Never fails the job: if it can't run, the review is told

@@ -73,6 +73,17 @@ def test_the_ci_change_thread_comes_before_the_review_reads_the_threads():
     assert "if" not in step and "continue-on-error" not in step, "never skipped, fails closed"
 
 
+def test_the_over_cap_chore_thread_is_posted_by_the_job_before_the_review_reads_threads():
+    names = [s.get("name") or s.get("uses") for s in jobs()["review"]["steps"]]
+    ask = names.index("Ask a person to approve an over-cap chore")
+    assert names.index("Fetch the PR's commits") < ask < names.index("Read the review threads")
+    step = jobs()["review"]["steps"][ask]
+    assert step["run"].strip() == (
+        '.sdlc/scripts/chore-thread.sh "$PR" "$BASE" "$HEAD_SHA" "$HEAD_REF" "$TITLE"'
+    )
+    assert "if" not in step and "continue-on-error" not in step, "never skipped, fails closed"
+
+
 def test_both_prompts_point_the_review_at_pr():
     text = REVIEW.read_text()
     assert text.count("are under pr/: review those") == 2
