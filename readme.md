@@ -42,6 +42,7 @@ It's used day to day on real projects, in Python, TypeScript and Godot game repo
 |---|---|
 | See one change go through | [A worked example](docs/example.md) |
 | Set it up | [Getting started](#getting-started) |
+| Put an existing repo on it, with Claude | [A prompt to paste](docs/adopt.md) |
 | Know who does what | [Roles](.sdlc/docs/roles.md) |
 | Change a default | [Settings](.sdlc/docs/settings.md), [overrides](.sdlc/docs/overrides.md) |
 | Take a shorter path | [Bug fast path](.sdlc/docs/bug-fast-path.md), [tooling path](.sdlc/docs/tooling-path.md) |
