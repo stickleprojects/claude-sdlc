@@ -7,6 +7,8 @@ file with an override in .sdlc-local/ (see .sdlc/docs/overrides.md), never by ed
 
 **Is it a bug?** If the person describes something that worked differently from what was specified or expected (found in testing or use), it's a bug: use the lighter path in [For a bug](#for-a-bug). That includes pushback on a change that has already merged or shipped: it becomes a new bug change with `Came from:` naming that change, never a reopened one. If it's new behaviour, or you're not sure, ask. <!-- rule: intent.bug-or-feature -->
 
+**A chore?** A few lines with no new behaviour (a typo, a rename, a version bump) that fit the repo's `Chore limits:` (default 40 lines, 3 files) and touch no `Chore guarded paths:` is no change: no intent, spec or plan. Estimate its size first. If it fits, work on `chore/<name>` (`.sdlc/scripts/work-on.sh --chore <name>`) and open a `chore: …` PR with a one-line why. If it doesn't, it's a change: go on below. CI counts the lines and fails a chore over a limit with "this needs a change", so never call a change a chore to skip the gate (`.sdlc/docs/chore.md`). <!-- rule: intent.chore -->
+
 **Tooling?** If `CLAUDE.md` has a `Tooling paths:` line, follow `.sdlc/scripts/resolve.sh skills/tooling.md`.
 
 1. Act as a business analyst. Ask short questions until you understand: the problem and who has it, the outcome that would count as success, the users and systems affected, constraints, and what is still unknown. Ask one round at a time; don't invent answers. <!-- rule: intent.ask-dont-invent -->

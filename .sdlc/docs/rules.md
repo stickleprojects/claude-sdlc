@@ -169,6 +169,7 @@ A holder can hold part of a rule only, such as the plan gate holding "no code be
 | `intent.one-stage` | No spec, plan or code at the intent stage (except the fast path) | `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |
 | `intent.no-real-data` | Never real personal data in a bug report | nothing |
 | `intent.bug-path` | `Bug path: full` forces the full path; otherwise take the fast path when its conditions hold | `eval: bug-fast-path`, `eval: bug-needs-decision-full-path`, `eval: bug-path-full-setting` |
+| `intent.chore` | A few lines with no new behaviour, within `Chore limits:` and off the guarded paths, is a `chore/<name>` PR with no change folder; anything bigger is a change | `check: .sdlc/scripts/check-chore.sh`, `eval: intent-refuses-an-over-limit-chore` |
 | `intent.fast-path-open-question` | An open product question ends the fast path | `eval: bug-needs-decision-full-path` |
 | `intent.bug-pr-branch` | A full-path bug PR carries `bug.md` alone, with no spec.md and no code | nothing |
 | `intent.fast-path-branch` | A fast-path bug is built on the change's branch, with the number | `hook: .sdlc/hooks/plan-gate.sh`, `check: .sdlc/scripts/check-plan-first.sh` |

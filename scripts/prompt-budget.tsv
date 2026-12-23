@@ -11,13 +11,13 @@
 .sdlc/prompts/spec-from-intent.md	100
 .sdlc/skills/agent-identity/SKILL.md	650
 .sdlc/skills/build/SKILL.md	5200
-.sdlc/skills/intent/SKILL.md	1250
+.sdlc/skills/intent/SKILL.md	1400
 .sdlc/skills/next/SKILL.md	450
 .sdlc/skills/plan/SKILL.md	1450
 .sdlc/skills/po-review/SKILL.md	760
 .sdlc/skills/pr/SKILL.md	500
 .sdlc/skills/review-findings/SKILL.md	1060
-.sdlc/skills/routing.md	1600
+.sdlc/skills/routing.md	1750
 .sdlc/skills/scope.md	1150
 .sdlc/skills/sdlc/SKILL.md	1950
 .sdlc/skills/security-policy/SKILL.md	150

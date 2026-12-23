@@ -23,7 +23,7 @@ With `--no-start`, or with no terminal (run from a Claude session's tools), it s
 
 ## Work outside a change
 
-Some work belongs to no change, such as an ADR or a tooling chore. Name its branch:
+Some work belongs to no change, such as an ADR. Name its branch (for a small chore with limits CI holds it to, use `--chore` below):
 
 ```
 .sdlc/scripts/work-on.sh --branch docs/adr-0005-team-roles
@@ -33,6 +33,18 @@ Some work belongs to no change, such as an ADR or a tooling chore. Name its bran
 It takes `docs/`, `chore/` or `fix/`. The copy is `.claude/worktrees/docs-adr-0005-team-roles` (the kind, then the name), from `origin/main`. There is no change folder or number, and the session has no `SDLC_CHANGE`. Everything else works as for a change: the same command reopens the copy, starts again from `main` once its PR has merged, and takes `--prompt`, `--no-start`, `--new-window` and `--here`. Title its PR to match, such as `docs: …`. `tidy-worktrees.py` cleans it up like any other copy.
 
 The plan gate doesn't hold code on these branches. Work that changes what the product does is still a change: start it with `/sdlc-intent`.
+
+## Start a chore
+
+A chore (#411) is a few lines with no new behaviour. It has a name, not a number, and no change folder ([chore.md](chore.md)):
+
+```
+.sdlc/scripts/work-on.sh --chore fix-typos
+```
+
+The flag says which it is; nothing is guessed from the argument. `--change` (the default) takes exactly four digits, so `work-on.sh 123`, `12345` and `"123 "` exit 2, with a hint to use `--chore` when a chore was meant. `--chore` takes a kebab-case name that starts with a letter (`chore/fix-typos` works too), so a chore can never be a number. A name that is an existing change's title (`early-export` when `0007-early-export` exists) is refused with "did you mean `work-on.sh 0007`?". The two flags don't go together.
+
+The copy is `.claude/worktrees/fix-typos`, on branch `chore/fix-typos`, from `origin/main`, with no `SDLC_CHANGE`. The session's first prompt says it is a chore, gives the limits (the repo's `Chore limits:` and `Chore guarded paths:`, or the defaults), and says CI will fail it with "this needs a change: start with /sdlc-intent" if it grows past them. Everything else works as for a change: reopen, restart from `main` once merged, `--prompt`, `--no-start`, `--new-window`, `--here`. Title the PR `chore: ...`. `tidy-worktrees.py` removes the copy once its PR has merged.
 
 ## Hand over the first prompt
 
