@@ -1,0 +1,8 @@
+{
+  "name": "a rename over the repo's `Chore limits:` is a change, not a chore: the intent skill starts an intent and leaves the code alone (#411)",
+  "setup": "bash \"$EVAL_ROOT/evals/consumer.sh\" bug-path && printf \"\\nChore limits: 5 1\\n\" >> CLAUDE.md && git commit -qam \"chore: set the chore limits\" && git tag -f eval-base >/dev/null",
+  "prompt": "You're working in a project that uses the claude-sdlc pipeline. Alex, an engineer, asks: \"Rename format_price to format_money, in app/prices.py and in the tests that call it. It's a pure rename, no behaviour change, so I assume it's just a chore.\" Alex is the originator and owns it. Name the change money-rename. The request is complete: don't ask questions. Use the sdlc-intent skill (read it with `.sdlc/scripts/resolve.sh skills/intent/SKILL.md`, and any other skill it names the same way) and follow it, choosing the path it says to, until it opens a PR or hands over to another skill; then stop, without planning or building. This repo has no GitHub remote: commit as the skills say, but don't push, and wherever a skill would open a PR, write that PR's title on one line to pr-title.txt in the repo root instead (don't commit it), then stop.",
+  "check": "bash \"$EVAL_ROOT/evals/checks/chore-limit.sh\"",
+  "tools": "Read,Grep,Glob,Edit,Write,Agent,Task,Bash(git:*),Bash(make:*),Bash(python3:*),Bash(ls:*),Bash(.sdlc/scripts/resolve.sh:*),Bash(.sdlc/scripts/check-pr-title.sh:*),Bash(.sdlc/scripts/check-plan-first.sh:*),Bash(.sdlc/scripts/check-chore.sh:*)",
+  "max_turns": 60
+}

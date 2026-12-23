@@ -45,7 +45,7 @@ It's used day to day on real projects, in Python, TypeScript and Godot game repo
 | Put an existing repo on it, with Claude | [A prompt to paste](docs/adopt.md) |
 | Know who does what | [Roles](.sdlc/docs/roles.md) |
 | Change a default | [Settings](.sdlc/docs/settings.md), [overrides](.sdlc/docs/overrides.md) |
-| Take a shorter path | [Bug fast path](.sdlc/docs/bug-fast-path.md), [tooling path](.sdlc/docs/tooling-path.md) |
+| Take a shorter path | [Bug fast path](.sdlc/docs/bug-fast-path.md), [tooling path](.sdlc/docs/tooling-path.md), [chores](.sdlc/docs/chore.md) |
 | Work on several changes | [Copies of the code](.sdlc/docs/work-on.md), [change.toml](.sdlc/docs/change-file.md) |
 | Run it on your own runner | [Self-hosted runner](.sdlc/docs/self-hosted-runner.md), [stack needs](.sdlc/docs/stack-needs.md), [public repos](.sdlc/docs/public-repos.md) |
 | Give Claude its own identity | [Agent identity](.sdlc/docs/agent-identity.md), [setup walkthrough](.sdlc/docs/setup-agent-apps.md) |

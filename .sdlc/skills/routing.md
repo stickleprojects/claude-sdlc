@@ -55,6 +55,8 @@ Then check what isn't on main yet:
 | `Withdrawn:` line | | nothing: binned | |
 | an artifact `out of date:` | | update it, or confirm it still holds | its owner: `sdlc-spec`, `/sdlc-plan` or `/sdlc-build` |
 
+A chore (#411), a few lines with no new behaviour, has no row here: it's a `chore/<name>` branch and a `chore: …` PR with no change folder, held to `Chore limits:` by CI, and `make next` doesn't list it. `/sdlc-intent` says when something is one and when it has outgrown it (`.sdlc/docs/chore.md`).
+
 An open PR for the change's next artifact comes before the row for what's on main: if `plan(0002)` is open, the next step is its review, not another plan. <!-- rule: routing.open-pr-first -->
 
 ## 4. When the change isn't at this skill's stage
